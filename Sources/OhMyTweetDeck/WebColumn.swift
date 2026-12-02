@@ -14,6 +14,8 @@ let deckUserAgent =
 final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     private var views: [UUID: WKWebView] = [:]
     let vault = CookieVault()
+    /// Collapses filtered posts in Threads columns. Set by AppModel.
+    var feedFilter: FeedFilterController?
     private var pendingLoads: [UUID: URL] = [:]
     private var cookiesReady = false
 
@@ -45,12 +47,15 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             if view.url == nil { load(view, id: column.id, url: column.url) }
             return view
         }
-        let view = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
+        let config = Self.makeConfiguration()
+        if column.service == .threads { feedFilter?.install(in: config) }
+        let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = deckUserAgent
         view.allowsBackForwardNavigationGestures = true
         view.uiDelegate = self
         view.navigationDelegate = self
         views[column.id] = view
+        if column.service == .threads { feedFilter?.attach(view, column: column.id) }
         load(view, id: column.id, url: column.url)
         return view
     }
@@ -64,6 +69,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func discard(_ id: UUID) {
         views.removeValue(forKey: id)?.stopLoading()
+        feedFilter?.detach(id)
     }
 
     // target=_blank and window.open: keep same-site pages in the column (login popups,

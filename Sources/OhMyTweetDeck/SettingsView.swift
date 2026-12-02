@@ -12,15 +12,18 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var models: [String] = []
     @State private var modelsMessage: String?
+    @State private var filterDraft = FilterRules()
+    @State private var clefMessage: String?
 
     enum Page: String, CaseIterable, Identifiable {
-        case accounts, storage, ai
+        case accounts, storage, ai, filter
         var id: String { rawValue }
         var title: String {
             switch self {
             case .accounts: return "Accounts"
             case .storage: return "Image storage"
             case .ai: return "AI assistant"
+            case .filter: return "Feed filter"
             }
         }
         var symbol: String {
@@ -28,6 +31,7 @@ struct SettingsView: View {
             case .accounts: return "person.crop.circle"
             case .storage: return "externaldrive.badge.icloud"
             case .ai: return "sparkles"
+            case .filter: return "line.3.horizontal.decrease.circle"
             }
         }
     }
@@ -43,6 +47,7 @@ struct SettingsView: View {
                         case .accounts: accountsPage
                         case .storage: storagePage
                         case .ai: aiPage
+                        case .filter: filterPage
                         }
                     }
                     .padding(24)
@@ -53,7 +58,11 @@ struct SettingsView: View {
             }
         }
         .frame(width: 760, height: 580)
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            openRequestedPage()
+        }
+        .onChange(of: model.settingsPageRequest) { _, _ in openRequestedPage() }
     }
 
     // MARK: Sidebar
@@ -173,10 +182,88 @@ struct SettingsView: View {
         }
     }
 
+    private var filterPage: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PageHeader(title: "Feed filter",
+                       subtitle: "Collapses posts you don't want in Threads columns. Click a collapsed post to show it; ⌥-click to hide that account. Profiles and single posts are never filtered.")
+            Card(symbol: "line.3.horizontal.decrease.circle", name: "Rules",
+                 pill: filterDraft.enabled ? .good("On") : .none("Off")) {
+                Toggle("Filter Threads columns", isOn: $filterDraft.enabled)
+                HStack(alignment: .top, spacing: 12) {
+                    ListField("Handle contains", lines: $filterDraft.handlePatterns, hint: "e.g. .ai")
+                    ListField("Hidden accounts", lines: $filterDraft.blockedHandles, hint: "exact handle")
+                }
+                HStack(alignment: .top, spacing: 12) {
+                    ListField("Keywords", lines: $filterDraft.keywords, hint: "anywhere in the text")
+                    ListField("Hook phrases", lines: $filterDraft.hookPhrases, hint: "engagement bait")
+                }
+                ListField("Always show", lines: $filterDraft.allowedHandles, hint: "overrides every rule", height: 48)
+                Text("One entry per line, case-insensitive. Rules run on your Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Card(symbol: "cpu", name: "Clef decision model (local)",
+                 pill: clefPill, help: ("clef-flash", "https://huggingface.co/mlx-community/clef-flash-4bit")) {
+                Toggle("Judge posts the rules let through", isOn: $filterDraft.clef.enabled)
+                HStack(alignment: .bottom, spacing: 8) {
+                    FieldRow("Server", text: $filterDraft.clef.baseURL, prompt: "http://127.0.0.1:8765")
+                    Button("Test") { testClef() }
+                }
+                ListText("Hide posts like", text: $filterDraft.clef.avoid, height: 64)
+                ListText("Unless they are about (optional)", text: $filterDraft.clef.want, height: 40)
+                HStack {
+                    Text("Hide when sure ≥ \(Int((filterDraft.clef.threshold * 100).rounded()))%")
+                        .font(.callout).frame(width: 170, alignment: .leading)
+                    Slider(value: $filterDraft.clef.threshold, in: 0.5...0.95, step: 0.05)
+                }
+                Text(clefMessage ?? "Post text goes only to this server. Start it from ~/dev/clef-flash (clef_mlx.py serve --port 8765). When it is down, only the rules apply.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var clefPill: Pill {
+        guard filterDraft.clef.enabled else { return .none("Off") }
+        switch model.feedFilter.clefOnline {
+        case .some(true): return .good("Online")
+        case .some(false): return .warn("Offline")
+        case .none: return .info("On")
+        }
+    }
+
+    private func testClef() {
+        clefMessage = "Checking…"
+        let settings = filterDraft.clef
+        Task {
+            let ok = await ClefClassifier(settings: settings).health()
+            clefMessage = ok ? "Clef server is up." : "No Clef model at \(settings.baseURL)/v1/models."
+        }
+    }
+
+    private func openRequestedPage() {
+        if let raw = model.settingsPageRequest, let requested = Page(rawValue: raw) { page = requested }
+        model.settingsPageRequest = nil
+    }
+
     // MARK: Save bar
 
     private var isDirty: Bool {
         CredentialKey.allCases.contains { (values[$0] ?? "") != (saved[$0] ?? "") }
+            || Self.cleaned(filterDraft) != model.feedFilter.rules
+    }
+
+    /// Trims list entries and drops blank lines (kept while editing so new lines can be typed).
+    static func cleaned(_ rules: FilterRules) -> FilterRules {
+        func clean(_ list: [String]) -> [String] {
+            list.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        var r = rules
+        r.handlePatterns = clean(r.handlePatterns)
+        r.blockedHandles = clean(r.blockedHandles)
+        r.allowedHandles = clean(r.allowedHandles)
+        r.keywords = clean(r.keywords)
+        r.hookPhrases = clean(r.hookPhrases)
+        r.clef.baseURL = r.clef.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        return r
     }
 
     private var saveBar: some View {
@@ -235,6 +322,8 @@ struct SettingsView: View {
             let needsKey = provider == .openRouter
             if filled(.aiModel) == 0 { return filled(.aiAPIKey) > 0 ? .partial : .empty }
             return (needsKey && filled(.aiAPIKey) == 0) ? .partial : .ready
+        case .filter:
+            return filterDraft.enabled ? .ready : .empty
         }
     }
 
@@ -272,6 +361,7 @@ struct SettingsView: View {
         if (loaded[.aiProvider] ?? "").isEmpty { loaded[.aiProvider] = AIProvider.Kind.openRouter.rawValue }
         values = loaded
         saved = loaded
+        filterDraft = model.feedFilter.rules
         message = nil
     }
 
@@ -281,7 +371,9 @@ struct SettingsView: View {
                 try model.credentials.set(values[key]?.trimmingCharacters(in: .whitespacesAndNewlines), for: key)
             }
             saved = values
-            message = "Saved to Keychain"
+            filterDraft = Self.cleaned(filterDraft)
+            model.feedFilter.rules = filterDraft
+            message = model.feedFilter.saveError.map { "Filter save failed: \($0)" } ?? "Saved"
             model.objectWillChange.send()
         } catch {
             message = "Save failed: \(error.localizedDescription)"
@@ -453,5 +545,57 @@ private extension Service {
         let v = accentRGB
         return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255,
                      blue: Double(v & 0xFF) / 255)
+    }
+}
+
+/// Multi-line editor for a list of strings, one per line.
+private struct ListField: View {
+    let label: String
+    @Binding var lines: [String]
+    var hint: String?
+    var height: CGFloat = 84
+
+    init(_ label: String, lines: Binding<[String]>, hint: String? = nil, height: CGFloat = 84) {
+        self.label = label
+        self._lines = lines
+        self.hint = hint
+        self.height = height
+    }
+
+    var body: some View {
+        ListText(label, text: Binding(get: { lines.joined(separator: "\n") },
+                                      set: { lines = $0.components(separatedBy: "\n") }),
+                 hint: hint, height: height)
+    }
+}
+
+private struct ListText: View {
+    let label: String
+    @Binding var text: String
+    var hint: String?
+    var height: CGFloat
+
+    init(_ label: String, text: Binding<String>, hint: String? = nil, height: CGFloat = 84) {
+        self.label = label
+        self._text = text
+        self.hint = hint
+        self.height = height
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(label).font(.callout)
+                if let hint { Text("· \(hint)").font(.caption).foregroundStyle(.tertiary) }
+            }
+            TextEditor(text: $text)
+                .font(.system(size: 12))
+                .scrollContentBackground(.hidden)
+                .padding(4)
+                .frame(height: height)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -38,7 +38,9 @@ once, as a native Mac app rather than a browser tab.
 ## Capabilities and Constraints
 
 - Design scope is the app chrome only: window, toolbar, column headers, compose rail, sheets,
-  settings, posting feedback. No CSS injected into the web columns (confirmed 2026-11-24).
+  settings, posting feedback. No design CSS injected into the web columns (confirmed 2026-11-24).
+  Functional content scripts are allowed in any web column (2026-12-02); the first one is the
+  Threads feed filter, which collapses filtered posts into one-line stubs.
 - Columns: add from presets or a custom path, reorder, resize width, remove; layout persists.
 - Per-service length counters and validation; per-service outcomes after posting.
 - Undecided: license; OAuth sign-in for Threads/Instagram; local image upload.

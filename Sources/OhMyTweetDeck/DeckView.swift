@@ -71,6 +71,7 @@ struct DeckView: View {
 
 struct ColumnView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openSettings) private var openSettings
     let column: Column
 
     var body: some View {
@@ -84,9 +85,13 @@ struct ColumnView: View {
                     Text(column.service.displayName).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if column.service == .threads {
+                    FilterBadge(filter: model.feedFilter, column: column.id)
+                }
                 iconButton("chevron.left", "Back") { model.pool.existing(column.id)?.goBack() }
                 iconButton("arrow.clockwise", "Reload") { model.pool.reload(column, home: false) }
                 Menu {
+                    filterMenu
                     Button("Go to column home") { model.pool.reload(column, home: true) }
                     Divider()
                     Button("Move left") { model.move(column, by: -1) }
@@ -107,6 +112,18 @@ struct ColumnView: View {
             WebColumnView(column: column, pool: model.pool)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    @ViewBuilder private var filterMenu: some View {
+        if column.service == .threads {
+            Toggle("Filter posts", isOn: Binding(get: { model.feedFilter.rules.enabled },
+                                                 set: { model.feedFilter.rules.enabled = $0 }))
+            Button("Filter settings…") {
+                model.settingsPageRequest = "filter"
+                openSettings()
+            }
+            Divider()
+        }
     }
 
     private func iconButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
@@ -143,5 +160,39 @@ struct CustomColumnSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+    }
+}
+
+/// Hidden-post count and filter health for a Threads column header.
+struct FilterBadge: View {
+    @ObservedObject var filter: FeedFilterController
+    let column: UUID
+
+    var body: some View {
+        let state = filter.columns[column] ?? ColumnFilterState()
+        let (symbol, tint, help) = describe(state)
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+            if filter.rules.enabled, state.hidden > 0 { Text("\(state.hidden)").monospacedDigit() }
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(tint)
+        .help(help)
+    }
+
+    private func describe(_ s: ColumnFilterState) -> (String, Color, String) {
+        guard filter.rules.enabled else {
+            return ("line.3.horizontal.decrease.circle", .secondary.opacity(0.5), "Feed filter is off")
+        }
+        if s.status == "inactive" {
+            return ("exclamationmark.triangle", .orange, "Feed filter found no posts on this page (Threads layout may have changed); nothing is hidden")
+        }
+        if filter.rules.clef.enabled, filter.clefOnline == false {
+            return ("line.3.horizontal.decrease.circle.fill", .orange, "\(s.hidden) hidden · Clef server offline, rules only")
+        }
+        if s.status == "paused" {
+            return ("line.3.horizontal.decrease.circle", .secondary, "Not filtering profiles or single posts")
+        }
+        return ("line.3.horizontal.decrease.circle.fill", .secondary, "\(s.hidden) posts hidden")
     }
 }

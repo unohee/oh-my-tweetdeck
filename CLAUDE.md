@@ -23,4 +23,8 @@ cross-posts. SwiftPM package (no Xcode project). Read README.md first.
   Threads `graph.threads.com/v1.0`, Instagram `graph.instagram.com/v23.0`.
 - Web selectors/paths (X send button, feed preset paths) come from live sites and rot; treat
   "not found" as a supported state, not a crash.
+- Threads feed filter selectors (`ThreadsFilterScript.swift`: `[data-pressable-container]`, the
+  `/@handle/post/<code>` link around `<time>`) were measured on 2026-12-02. The feed is
+  virtualised, so verdicts are re-applied by post id. The local Clef server defaults to port 8765
+  (8000 is taken by another local service on the dev Mac).
 - Experiments: `testing/{name}_{YYMMDD}_{ver}.swift`. Deletions go to `trash/`.

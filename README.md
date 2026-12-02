@@ -93,6 +93,30 @@ nothing, and it never replaces or deletes an existing release.
 - **Compose** (⌘N toggles, ⌘↩ posts): pick targets; each shows its remaining length in that
   service's own counting (X weighted: CJK/emoji = 2, URL = 23; Threads: emoji = UTF-8 bytes).
 - **Accounts…** (⌘,): Threads and Instagram credentials.
+- **Feed filter** (Threads columns, Settings → Feed filter): collapses posts you don't want into
+  a one-line stub (click to show, ⌥-click to hide that account). The header shows how many
+  were hidden. Profiles and single posts are never filtered.
+
+## Feed filter (Threads)
+
+Threads has no home-feed API, so a content script in Threads columns reads each post
+(handle, text, post id) and the app decides natively:
+
+1. **Rules** (instant, on your Mac): always-show accounts, hidden accounts, handle patterns
+   (default `.ai`), keywords and hook phrases. Saved in `filters.json` next to `columns.json`.
+2. **Clef** (optional, off by default): posts the rules let through are judged by a local
+   [clef-flash](https://huggingface.co/mlx-community/clef-flash-4bit) SystemOne server, one post at
+   a time, against your own "hide posts like…" description. Post text goes only to that server.
+
+```bash
+cd ~/dev/clef-flash && source .venv/bin/activate
+SNAP=$(hf download mlx-community/clef-flash-4bit --quiet)
+python "$SNAP/clef_mlx.py" serve --port 8765      # the app's default URL is http://127.0.0.1:8765
+```
+
+If the server is down or answers garbage, posts are shown and the header turns orange; the
+rules keep working. If Threads changes its markup so no post is found, nothing is hidden and the
+header shows a warning.
 
 ## Layout
 
