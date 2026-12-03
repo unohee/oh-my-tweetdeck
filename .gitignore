@@ -10,3 +10,4 @@ worktrees/
 .impeccable/mocks/
 .impeccable/review/
 .env
+Vendor/

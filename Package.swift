@@ -14,8 +14,14 @@ let package = Package(
         // SwiftUI + WKWebView app shell. Wrapped into a .app by scripts/build-app.sh.
         .executableTarget(
             name: "OhMyTweetDeck",
-            dependencies: ["OhMyTweetDeckCore"]
+            dependencies: ["OhMyTweetDeckCore", "Sparkle"],
+            // The .app bundles Sparkle.framework in Contents/Frameworks (scripts/build-app.sh).
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        // Auto-update. Pinned and checksum-verified by scripts/fetch-sparkle.sh (run it once before
+        // `swift build`; build-app.sh does). Not a remote binary target: SwiftPM's artifact
+        // downloader hung on the dev Mac while curl fetched the same zip in seconds.
+        .binaryTarget(name: "Sparkle", path: "Vendor/Sparkle/Sparkle.xcframework"),
         .testTarget(
             name: "OhMyTweetDeckCoreTests",
             dependencies: ["OhMyTweetDeckCore"]

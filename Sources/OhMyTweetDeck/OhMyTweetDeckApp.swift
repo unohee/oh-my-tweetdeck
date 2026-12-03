@@ -5,6 +5,7 @@ import SwiftUI
 struct OhMyTweetDeckApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
+    @StateObject private var updates = UpdateController()
 
     var body: some Scene {
         WindowGroup("Oh My TweetDeck") {
@@ -15,6 +16,10 @@ struct OhMyTweetDeckApp: App {
         .defaultSize(width: 1500, height: 900)
         .windowToolbarStyle(.unifiedCompact)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.checkForUpdates() }
+                    .disabled(!updates.canCheckForUpdates)
+            }
             // ⌘N toggles the compose panel instead of opening a second deck.
             CommandGroup(replacing: .newItem) {
                 Button("New Post") { model.composePanel.toggle() }

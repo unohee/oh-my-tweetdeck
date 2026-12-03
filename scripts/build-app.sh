@@ -11,6 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/OhMyTweetDeck.app"
 
 cd "$ROOT"
+"$ROOT/scripts/fetch-sparkle.sh"
 swift build -c "$CONFIG" --product OhMyTweetDeck
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/OhMyTweetDeck"
 
@@ -20,6 +21,12 @@ cp "$BIN" "$APP/Contents/MacOS/OhMyTweetDeck"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+
+# Sparkle (auto-update). The executable finds it through the @executable_path/../Frameworks rpath
+# set in Package.swift. ditto keeps the framework's Versions/Current symlinks.
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$(dirname "$BIN")/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 
 # Signing. Default is ad-hoc (local dev). Set OMT_SIGN_ID to a Developer ID identity (a name or a
 # SHA-1 hash) for a distributable build: hardened runtime + secure timestamp, which notarization
@@ -39,11 +46,25 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # and which fails now and then, so each identity gets a few attempts. A failure prints one line
 # that starts with "codesign failed" and holds codesign's own error, so a log that keeps only the
 # start of the output still says why.
+#
+# Sparkle's nested code is signed first, inside-out, with the same identity: Sparkle ships it
+# signed by its own team, and the hardened runtime's library validation and notarization both
+# need every piece signed by ours (Sparkle's documented order). --deep is never used.
+sign_nested() {  # $1 = identity
+  local id="$1" b="$SPARKLE/Versions/B"
+  codesign --force --sign "$id" --options runtime --timestamp "$b/XPCServices/Installer.xpc" &&
+  codesign --force --sign "$id" --options runtime --timestamp --preserve-metadata=entitlements \
+    "$b/XPCServices/Downloader.xpc" &&
+  codesign --force --sign "$id" --options runtime --timestamp "$b/Autoupdate" &&
+  codesign --force --sign "$id" --options runtime --timestamp "$b/Updater.app" &&
+  codesign --force --sign "$id" --options runtime --timestamp "$SPARKLE"
+}
+
 sign_app() {  # $1 = identity; returns codesign's status after up to 3 attempts
   local id="$1" attempt err
   for attempt in 1 2 3; do
-    if err="$(codesign --force --sign "$id" --options runtime --timestamp \
-        --entitlements "$ROOT/Resources/OhMyTweetDeck.entitlements" "$APP" 2>&1)"; then
+    if err="$( { sign_nested "$id" && codesign --force --sign "$id" --options runtime --timestamp \
+        --entitlements "$ROOT/Resources/OhMyTweetDeck.entitlements" "$APP"; } 2>&1)"; then
       return 0
     fi
     err="$(printf '%s\n' "$err" | grep -v 'replacing existing signature' | tr '\n' ' ')"
@@ -73,7 +94,10 @@ if [ "$SIGN_ID" = "auto" ]; then
 elif [ -n "$SIGN_ID" ]; then
   sign_app "$SIGN_ID" || exit 1
 else
+  # Ad-hoc: no hardened runtime, so no library validation; re-sign Sparkle ad-hoc too so the
+  # whole bundle has one consistent (local) identity.
+  codesign --force --sign - --timestamp=none "$SPARKLE"
   codesign --force --sign - --timestamp=none "$APP"
 fi
-codesign --verify --strict --verbose=2 "$APP"
+codesign --verify --strict --deep --verbose=2 "$APP"
 echo "Built $APP (${SIGN_ID:-ad-hoc})"
