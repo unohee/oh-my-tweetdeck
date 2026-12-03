@@ -28,5 +28,11 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/unohee/oh-my-tweetdeck/releases/latest/download/appcast.xml</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUPublicEDKey</key>
+    <string>50xAHzR4DPpV6gCFM1zllgvmabtQ3VeKOftJhi3U3To=</string>
 </dict>
 </plist>
