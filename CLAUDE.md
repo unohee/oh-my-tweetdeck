@@ -27,4 +27,8 @@ cross-posts. SwiftPM package (no Xcode project). Read README.md first.
   `/@handle/post/<code>` link around `<time>`) were measured on 2026-12-02. The feed is
   virtualised, so verdicts are re-applied by post id. The local Clef server defaults to port 8765
   (8000 is taken by another local service on the dev Mac).
+- Sparkle is a path-based binary target in gitignored `Vendor/` (run `scripts/fetch-sparkle.sh`
+  before `swift build`/`swift test`; SwiftPM's own artifact download hung on the dev Mac). Never
+  regenerate the update key: `scripts/sparkle-key.sh ensure` reuses the keychain item, and every
+  installed copy trusts only the `SUPublicEDKey` in Info.plist.
 - Experiments: `testing/{name}_{YYMMDD}_{ver}.swift`. Deletions go to `trash/`.

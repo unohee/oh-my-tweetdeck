@@ -56,10 +56,15 @@ Requires macOS 14+ on Apple Silicon.
 ## Build and run
 
 ```bash
+scripts/fetch-sparkle.sh      # once: pinned Sparkle 2 into Vendor/ (checksum-verified)
 swift test                    # core logic tests (no network)
 scripts/build-app.sh          # → build/OhMyTweetDeck.app (ad-hoc signed)
 open build/OhMyTweetDeck.app
 ```
+
+The app links Sparkle (auto-update) from `Vendor/Sparkle`, which is gitignored.
+`scripts/fetch-sparkle.sh` downloads the pinned release and checks its SHA-256;
+`scripts/build-app.sh` runs it for you and copies `Sparkle.framework` into the bundle.
 
 Always run from the `.app`: its fixed bundle id (`dev.unohee.OhMyTweetDeck`) scopes your web
 logins and Keychain items. `swift run` works for quick UI checks but uses a different identity.
@@ -83,6 +88,13 @@ scripts/release.sh                              # build, notarize and publish th
 `intrect`). `scripts/release.sh` reads the version from `Resources/Info.plist`. It publishes
 `v<version>` with the zip and its checksum. If that release already has both files, it does
 nothing, and it never replaces or deletes an existing release.
+
+Updates are signed with an EdDSA (Ed25519) key. Its private half lives only in the login
+keychain (service `dev.unohee.OhMyTweetDeck.sparkle-ed25519`, account `release`); its public
+half is `SUPublicEDKey` in `Resources/Info.plist`. `scripts/sparkle-key.sh ensure` creates it
+once and never replaces it, `public` prints the public key, and `private` prints the private
+key so you can back it up (a password manager, not a file in the repo). If the key is lost,
+installed copies can no longer verify updates and must be reinstalled by hand once.
 
 ## Using it
 
