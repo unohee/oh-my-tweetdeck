@@ -26,8 +26,11 @@ final class AppModel: ObservableObject {
     /// Non-nil while the X web composer sheet is shown.
     @Published var pendingXPost: PendingXPost?
     @Published var saveError: String?
+    /// Settings page to show next time the Settings window appears (`SettingsView.Page` raw value).
+    @Published var settingsPageRequest: String?
 
     let pool = WebViewPool()
+    let feedFilter = FeedFilterController(store: .standard(bundleID: bundleID))
     /// Spotlight-style compose panel (⌘N).
     private(set) lazy var composePanel = ComposePanelController(model: self)
     let store: ColumnStore
@@ -51,6 +54,7 @@ final class AppModel: ObservableObject {
         self.store = store
         self.credentials = credentials
         self.columns = store.load()
+        pool.feedFilter = feedFilter
         let vault = pool.vault
         AppDelegate.flushOnQuit = { await vault.saveNow() }
     }
