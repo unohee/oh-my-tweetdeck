@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Verifies a published release the way a user gets it: downloads the public zip and .sha256,
 # checks the checksum, then the Developer ID signature, hardened runtime, stapled notarization
-# ticket, Gatekeeper assessment and bundle version. Prints "release ok <version>" on success.
+# ticket, Gatekeeper assessment and bundle version. From 0.2.0 on it also checks the release's own
+# appcast.xml (pinned to v<version>, never "latest"): its versions match the bundle, and
+# scripts/verify-appcast.sh accepts it for the zip with the bundle's SUPublicEDKey.
+# Prints "release ok <version>" on success.
 #
 # Usage: scripts/verify-release.sh [version]   (default: CFBundleShortVersionString in Resources/Info.plist)
 # Env:   OMT_RELEASE_REPO   owner/name on GitHub (default: unohee/oh-my-tweetdeck)
@@ -35,5 +38,18 @@ spctl --assess --type execute "$APP" 2>/dev/null || fail "Gatekeeper rejects the
 
 built="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
 [ "$built" = "$VERSION" ] || fail "bundle reports $built, expected $VERSION"
+
+if [ "$(printf '%s\n%s\n' 0.2.0 "$VERSION" | sort -V | head -1)" = 0.2.0 ]; then
+  test -d "$APP/Contents/Frameworks/Sparkle.framework" || fail "Sparkle.framework missing from the bundle"
+  key="$(plutil -extract SUPublicEDKey raw "$APP/Contents/Info.plist")" || fail "no SUPublicEDKey in the bundle"
+  build="$(plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist")"
+  curl -fsSL --retry 3 -o "$tmp/appcast.xml" "$BASE/appcast.xml" || fail "cannot download $BASE/appcast.xml"
+  grep -q "<sparkle:version>$build</sparkle:version>" "$tmp/appcast.xml" || fail "appcast sparkle:version is not $build"
+  grep -q "<sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>" "$tmp/appcast.xml" \
+    || fail "appcast shortVersionString is not $VERSION"
+  grep -q "url=\"$BASE/$ZIP_NAME\"" "$tmp/appcast.xml" || fail "appcast enclosure is not $BASE/$ZIP_NAME"
+  "$ROOT/scripts/verify-appcast.sh" "$tmp/$ZIP_NAME" "$tmp/appcast.xml" "$key" >/dev/null \
+    || fail "appcast does not verify for $ZIP_NAME"
+fi
 
 echo "release ok $VERSION"
