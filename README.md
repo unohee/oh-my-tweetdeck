@@ -44,6 +44,15 @@ shasum -a 256 -c OhMyTweetDeck-<version>-macos.zip.sha256
 
 Requires macOS 14+ on Apple Silicon.
 
+## Updates
+
+From 0.2.0 on the app updates itself with [Sparkle](https://sparkle-project.org). It checks once
+a day, and *Oh My TweetDeck → Check for Updates…* checks now. Sparkle's update window offers to
+install future updates automatically. Every update is signed with the project's EdDSA key and
+Sparkle refuses one whose signature or code signature does not match the installed app.
+
+0.1.x has no updater: install 0.2.0 by hand once, and later versions arrive through the app.
+
 ## Requirements
 
 - macOS 14+, Xcode 16+ (Swift 6 toolchain)
@@ -159,7 +168,7 @@ scripts/notarize.sh          notarizes, staples and zips the Developer ID build
 scripts/release.sh           publishes the GitHub Release for the Info.plist version
 ```
 
-## Status and limits (v0.1)
+## Status and limits (v0.2)
 
 - X posting drives x.com's page. The send-button selectors (`data-testid="tweetButton"`)
   come from x.com's DOM and can change. If the button is not found, the sheet asks you to
