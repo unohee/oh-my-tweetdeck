@@ -96,6 +96,11 @@ once and never replaces it, `public` prints the public key, and `private` prints
 key so you can back it up (a password manager, not a file in the repo). If the key is lost,
 installed copies can no longer verify updates and must be reinstalled by hand once.
 
+`scripts/test-update.sh` checks the whole update path before a release. It builds two Developer
+ID signed copies under a test bundle id (`dev.unohee.OhMyTweetDeck.updatetest`, builds 1 and 2),
+serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by the
+`UpdateProbe` test target, no GUI) install build 2 over build 1. It prints `update ok`.
+
 ## Using it
 
 - **Add column**: toolbar `+` → pick a preset, or "Custom path…" for any page on the service

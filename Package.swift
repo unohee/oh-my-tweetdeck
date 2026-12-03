@@ -18,6 +18,8 @@ let package = Package(
             // The .app bundles Sparkle.framework in Contents/Frameworks (scripts/build-app.sh).
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        // Test host for scripts/test-update.sh: Sparkle's own update path, no GUI. Not shipped.
+        .executableTarget(name: "UpdateProbe", dependencies: ["Sparkle"]),
         // Auto-update. Pinned and checksum-verified by scripts/fetch-sparkle.sh (run it once before
         // `swift build`; build-app.sh does). Not a remote binary target: SwiftPM's artifact
         // downloader hung on the dev Mac while curl fetched the same zip in seconds.
