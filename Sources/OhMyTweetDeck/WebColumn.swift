@@ -11,6 +11,15 @@ private let refreshLog = Logger(subsystem: bundleID, category: "auto-refresh")
 let deckUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"
 
+/// Per-column load state for the column headers.
+@MainActor
+final class RefreshStatus: ObservableObject {
+    @Published private(set) var columns: [UUID: LoadState] = [:]
+
+    func update(_ id: UUID, _ change: (inout LoadState) -> Void) { change(&columns[id, default: LoadState()]) }
+    func remove(_ id: UUID) { columns.removeValue(forKey: id) }
+}
+
 /// Owns one WKWebView per column so SwiftUI re-renders never reload a feed, and so every
 /// web view shares the default (persistent) data store: logging in once per service is enough.
 @MainActor
@@ -26,6 +35,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     /// When each column last finished (or failed) a page load.
     private var lastLoad: [UUID: Date] = [:]
     private var refreshTimer: Timer?
+    private var services: [UUID: Service] = [:]
+    let status = RefreshStatus()
 
     override init() {
         super.init()
@@ -84,6 +95,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         views[column.id] = view
         if column.service == .threads { feedFilter?.attach(view, column: column.id) }
         homes[column.id] = column.url
+        services[column.id] = column.service
         load(view, id: column.id, url: column.url)
         return view
     }
@@ -92,7 +104,13 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func reload(_ column: Column, home: Bool) {
         guard let view = views[column.id] else { return }
-        if home { view.load(URLRequest(url: column.url)) } else { view.reload() }
+        if home { load(view, id: column.id, url: column.url) } else { refresh(view, id: column.id) }
+    }
+
+    /// Reloads the page a column shows. A first load that failed leaves no URL, and reload()
+    /// would then do nothing, so such a column loads its home page.
+    private func refresh(_ view: WKWebView, id: UUID) {
+        if view.url != nil { view.reload() } else if let home = homes[id] { load(view, id: id, url: home) }
     }
 
     func discard(_ id: UUID) {
@@ -100,11 +118,26 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         feedFilter?.detach(id)
         homes.removeValue(forKey: id)
         lastLoad.removeValue(forKey: id)
+        services.removeValue(forKey: id)
+        status.remove(id)
     }
 
-    /// Reloads every column now, whatever it is doing (the user asked for it).
+    /// Reloads every column now, except those holding unsent text (their header says so).
     func reloadAll() {
-        for view in views.values where view.url != nil { view.reload() }
+        guard cookiesReady else { return }  // the first loads are still queued
+        for (id, view) in views {
+            guard view.url != nil else { refresh(view, id: id); continue }
+            view.evaluateJavaScript(AutoRefresh.probeScript) { [weak self, weak view] result, _ in
+                Task { @MainActor in
+                    guard let self, let view, self.views[id] === view else { return }
+                    if AutoRefresh.allowsManualRefresh(AutoRefresh.PageState.decode(result as? String)) {
+                        self.refresh(view, id: id)
+                    } else {
+                        self.status.update(id) { $0.keptDraft = true }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Auto-refresh
@@ -131,8 +164,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
                         page: AutoRefresh.PageState.decode(result as? String))
                     if decision == .refresh {
                         refreshLog.notice("refresh \(home.absoluteString, privacy: .public)")
-                        // A first load that failed leaves no URL, and reload() would then do nothing.
-                        if view.url == nil { view.load(URLRequest(url: home)) } else { view.reload() }
+                        self.refresh(view, id: id)
                     } else {
                         refreshLog.debug("wait \(String(describing: decision), privacy: .public) \(home.absoluteString, privacy: .public) \(result as? String ?? "-", privacy: .public)")
                     }
@@ -145,52 +177,70 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         views.first { $0.value === webView }?.key
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if let id = id(of: webView) { status.update(id) { $0.started() } }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if let id = id(of: webView) { lastLoad[id] = Date() }
+        if let id = id(of: webView) {
+            lastLoad[id] = Date()
+            status.update(id) { $0.finished(at: Date()) }
+        }
         // The script baked in the switch at column creation; the reader may have flipped it since.
         applyAdBlock(to: webView)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if let id = id(of: webView) { lastLoad[id] = Date() }
+        loadEnded(webView, error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        // Offline at launch: a later tick retries, which is how the column recovers.
-        if let id = id(of: webView) { lastLoad[id] = Date() }
+        loadEnded(webView, error)
     }
 
-    // target=_blank and window.open: keep same-site pages in the column (login popups,
+    private func loadEnded(_ webView: WKWebView, _ error: Error) {
+        guard let id = id(of: webView) else { return }
+        // Offline at launch: a later tick retries, which is how the column recovers.
+        lastLoad[id] = Date()
+        status.update(id) { $0.ended(with: error, stillLoading: webView.isLoading) }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // The page is gone and no didFinish/didFail follows: do not leave the spinner running.
+        if let id = id(of: webView) { status.update(id) { $0.isLoading = false; $0.failed = true } }
+    }
+
+    // MARK: Links
+
+    // target=_blank and window.open: keep the deck's own pages in the column (login popups,
     // permalinks); send everything else to the default browser.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url {
-            if isDeckHost(url) { webView.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
-        }
+        if let url = navigationAction.request.url { open(url, from: webView) }
         return nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        // Plain link clicks to unrelated sites open in the browser instead of hijacking a column.
-        if navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame == true,
-           let url = navigationAction.request.url, !isDeckHost(url) {
-            NSWorkspace.shared.open(url)
-            decisionHandler(.cancel)
-            return
-        }
-        decisionHandler(.allow)
+        // New windows (no target frame) are handled by createWebViewWith.
+        guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url,
+              let service = id(of: webView).flatMap({ services[$0] }) else { return decisionHandler(.allow) }
+        // Redirectors leave the site however they are reached. Other navigations that are not
+        // clicks stay allowed: login flows hop through hosts we do not know.
+        guard navigationAction.navigationType == .linkActivated || LinkPolicy.isRedirector(url),
+              LinkPolicy.destination(for: url, from: service) != .column(url)
+        else { return decisionHandler(.allow) }
+        decisionHandler(.cancel)
+        open(url, from: webView)
     }
 
-    private func isDeckHost(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
-        // Login flows hop through these hosts (e.g. Threads → Instagram, Meta accounts center,
-        // YouTube → Google accounts / consent).
-        let allowed = ["x.com", "twitter.com", "threads.com", "threads.net", "instagram.com",
-                       "youtube.com", "youtu.be", "google.com",
-                       "facebook.com", "meta.com", "accountscenter.meta.com", "appleid.apple.com",
-                       "accounts.google.com"]
-        return allowed.contains { host == $0 || host.hasSuffix("." + $0) }
+    private func open(_ url: URL, from webView: WKWebView) {
+        guard let service = id(of: webView).flatMap({ services[$0] }) else { return }
+        switch LinkPolicy.destination(for: url, from: service) {
+        case .column(let page): webView.load(URLRequest(url: page))
+        case .browser(let page): NSWorkspace.shared.open(page)
+        case .ignore: break
+        }
     }
 }
 
