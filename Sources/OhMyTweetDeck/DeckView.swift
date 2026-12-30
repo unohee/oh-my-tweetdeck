@@ -52,16 +52,20 @@ struct DeckView: View {
                 .help(hideAds ? "Ads are hidden in feeds. Click to show them." : "Ads are shown. Click to hide them.")
             }
             ToolbarItem(placement: .primaryAction) {
+                Button { model.pool.reloadAll() } label: {
+                    Label("Refresh all columns", systemImage: "arrow.clockwise")
+                }
+                .help("Refresh all columns (⌘R)")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Picker("Auto-refresh", selection: $autoRefresh) {
                         ForEach(AutoRefresh.intervals, id: \.self) { Text(AutoRefresh.label($0)).tag($0) }
                     }
                     .pickerStyle(.inline)
                     Text("Skips a column while you scroll, type, watch or browse away from its home.")
-                    Divider()
-                    Button("Refresh all now") { model.pool.reloadAll() }
                 } label: {
-                    Label("Auto-refresh", systemImage: autoRefresh > 0 ? "clock.arrow.circlepath" : "arrow.clockwise")
+                    Label("Auto-refresh", systemImage: autoRefresh > 0 ? "clock.arrow.circlepath" : "clock")
                 }
                 .help("Auto-refresh: \(AutoRefresh.label(autoRefresh))")
             }
@@ -114,7 +118,7 @@ struct ColumnView: View {
                     FilterBadge(filter: model.feedFilter, column: column.id)
                 }
                 iconButton("chevron.left", "Back") { model.pool.existing(column.id)?.goBack() }
-                iconButton("arrow.clockwise", "Reload") { model.pool.reload(column, home: false) }
+                RefreshButton(status: model.pool.status, column: column.id) { model.pool.reload(column, home: false) }
                 Menu {
                     filterMenu
                     Button("Go to column home") { model.pool.reload(column, home: true) }
@@ -185,6 +189,41 @@ struct CustomColumnSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+    }
+}
+
+/// A column's reload button. It also shows a running load, a failed one, and a column that
+/// "Refresh all" skipped to keep unsent text.
+struct RefreshButton: View {
+    @ObservedObject var status: RefreshStatus
+    let column: UUID
+    let action: () -> Void
+
+    var body: some View {
+        let state = status.columns[column] ?? LoadState()
+        // Still a button while loading, so a stuck page can be reloaded.
+        Button(action: action) {
+            if state.isLoading {
+                ProgressView().controlSize(.mini)
+            } else if state.failed || state.keptDraft {
+                Image(systemName: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
+            } else {
+                Image(systemName: "arrow.clockwise")
+            }
+        }
+        .buttonStyle(.borderless)
+        .frame(width: 16, height: 16)
+        .help(help(state))
+        .accessibilityLabel("Reload")
+        .accessibilityValue(help(state))
+    }
+
+    private func help(_ s: LoadState) -> String {
+        let updated = s.updated.map { "Updated \($0.formatted(date: .omitted, time: .shortened))" }
+        if s.isLoading { return "Loading…" }
+        if s.failed { return ["Could not load. Click to retry", updated].compactMap { $0 }.joined(separator: " · ") }
+        if s.keptDraft { return "Not refreshed: this column has unsent text. Click to reload anyway and lose it" }
+        return ["Reload", updated].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -25,6 +25,11 @@ struct OhMyTweetDeckApp: App {
                 Button("New Post") { model.composePanel.toggle() }
                     .keyboardShortcut("n", modifiers: [.command])
             }
+            CommandGroup(before: .toolbar) {
+                Button("Refresh All Columns") { model.pool.reloadAll() }
+                    .keyboardShortcut("r", modifiers: [.command])
+                Divider()
+            }
         }
 
         Settings {
