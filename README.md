@@ -125,6 +125,11 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
 - **Compose** (⌘N toggles, ⌘↩ posts): pick targets; each shows its remaining length in that
   service's own counting (X weighted: CJK/emoji = 2, URL = 23; Threads: emoji = UTF-8 bytes).
 - **Accounts…** (⌘,): Threads and Instagram credentials.
+- **Hide ads** (toolbar 🚫 button, on by default): removes feed posts labelled Ad / Promoted /
+  Sponsored (or 광고 / 스폰서 and a few other languages) in X, Threads and Instagram columns, and
+  the feed-ad slots of YouTube. It matches the label text, not class names, so it survives layout
+  changes better, but a site that changes or hides its label defeats it. Video player ads are not
+  touched. The switch is stored as `hideAds` in the app's preferences.
 - **Feed filter** (Threads columns, Settings → Feed filter): collapses posts you don't want into
   a one-line stub (click to show, ⌥-click to hide that account). The header shows how many
   were hidden. Profiles and single posts are never filtered.

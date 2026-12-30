@@ -45,6 +45,19 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         if cookiesReady { view.load(URLRequest(url: url)) } else { pendingLoads[id] = url }
     }
 
+    static let adWorld = WKContentWorld.world(name: AdBlockScript.worldName)
+
+    /// Pushes the "hide ads" switch to every open column (new pages also get it in `didFinish`).
+    func applyAdBlock() {
+        for view in views.values { applyAdBlock(to: view) }
+    }
+
+    private func applyAdBlock(to view: WKWebView) {
+        let on = AdBlock.isEnabled(in: .standard)
+        view.callAsyncJavaScript("window.__omtAds && window.__omtAds.setEnabled(on)", arguments: ["on": on],
+                                 in: nil, in: Self.adWorld) { _ in }
+    }
+
     static func makeConfiguration() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -59,6 +72,9 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             return view
         }
         let config = Self.makeConfiguration()
+        config.userContentController.addUserScript(WKUserScript(
+            source: AdBlockScript.source(enabled: AdBlock.isEnabled(in: .standard)),
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.adWorld))
         if column.service == .threads { feedFilter?.install(in: config) }
         let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = deckUserAgent
@@ -131,6 +147,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if let id = id(of: webView) { lastLoad[id] = Date() }
+        // The script baked in the switch at column creation; the reader may have flipped it since.
+        applyAdBlock(to: webView)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

@@ -16,6 +16,7 @@ struct DeckView: View {
     @EnvironmentObject var model: AppModel
     @State private var customColumnService: Service?
     @AppStorage(AutoRefresh.defaultsKey) private var autoRefresh = AutoRefresh.defaultInterval
+    @AppStorage(AdBlock.defaultsKey) private var hideAds = true
 
     var body: some View {
         GeometryReader { geo in
@@ -40,6 +41,15 @@ struct DeckView: View {
                     Label("New Post", systemImage: "square.and.pencil")
                 }
                 .help("Compose a post (⌘N)")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    hideAds.toggle()
+                    model.pool.applyAdBlock()
+                } label: {
+                    Label("Hide ads", systemImage: hideAds ? "nosign" : "megaphone")
+                }
+                .help(hideAds ? "Ads are hidden in feeds. Click to show them." : "Ads are shown. Click to hide them.")
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
