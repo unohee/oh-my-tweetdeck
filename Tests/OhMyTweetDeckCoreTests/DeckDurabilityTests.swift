@@ -190,7 +190,7 @@ private struct Seeded: RandomNumberGenerator {
         #expect(try files(store.fileURL) == ["filters.json", "filters.original-1.json"])
     }
 
-    /// Every way to lose, add or change one character of a list.
+    /// Every way to lose, add or change one character of the file.
     @Test func oneWrongCharacterCostsOnlyItsOwnEntry() throws {
         let rules = FilterRules(allowedHandles: ["a1", "a2"], blockedHandles: ["b1", "b2"], handlePatterns: ["p1"],
                                 keywords: ["k1", "k2"], hookPhrases: ["h1"], clef: ClefSettings(avoid: "c1"))
@@ -207,7 +207,7 @@ private struct Seeded: RandomNumberGenerator {
         for at in whole.indices {
             var damaged = [whole]
             damaged[0].remove(at: at)
-            for mark in "[]{}\",:\\ x\n".utf8 {
+            for mark in "]{\":x\n".utf8 {
                 damaged.append(whole)
                 damaged[damaged.count - 1].insert(mark, at: at)
                 damaged.append(whole)

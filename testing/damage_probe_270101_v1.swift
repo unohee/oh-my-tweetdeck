@@ -89,16 +89,40 @@ for (at, bytes) in damages {
     if CommandLine.arguments.count > 1 { print("  ", String(decoding: bytes[max(0, at - 25)..<min(bytes.count, at + 25)], as: UTF8.self).debugDescription) }
 }
 var twice = 0, mixed = 0
-for _ in 0..<5000 {
+for _ in 0..<50000 {
     var bytes = rules
     let hits = [Int.random(in: 0..<rules.count, using: &random), Int.random(in: 0..<rules.count, using: &random)].sorted()
     for at in hits { bytes[at] = marks.randomElement(using: &random)! }
     try Data(bytes).write(to: filterStore.fileURL)
     let l = filterStore.load()
     let survivors = [Set(l.allowedHandles), Set(l.blockedHandles), Set(l.keywords), [l.clef.avoid]]
-    if places.indices.allSatisfy({ p in hits.contains(where: places[p].contains) || survivors[p / 4].contains(names[p]) }) { twice += 1 }
+    if places.indices.allSatisfy({ p in hits.contains(where: places[p].contains) || survivors[p / 4].contains(names[p]) }) { twice += 1 } else if CommandLine.arguments.count > 1 {
+        print("  2x", hits.map { String(decoding: bytes[max(0, $0 - 22)..<min(bytes.count, $0 + 22)], as: UTF8.self).debugDescription }.joined(separator: "  |  "))
+    }
     if !Set(l.allowedHandles).isDisjoint(with: names[4...]) || !Set(l.blockedHandles).isDisjoint(with: names[..<4]) { mixed += 1 }
 }
-print("  two damages at once: \(twice)/5000 kept every untouched entry, \(mixed) mixed the allow and block lists")
+print("  two damages at once: \(twice)/50000 kept every untouched entry, \(mixed) mixed the allow and block lists")
+let headers = ["allowedHandles", "blockedHandles", "keywords", "avoid"].map { name -> Range<Int> in
+    let quoted = Array("\"\(name)\"".utf8)
+    let at = rules.indices.first { rules[$0...].starts(with: quoted) }!
+    return at..<at + quoted.count + 4
+}
+var ranges = 0, swapped = 0
+for _ in 0..<20000 {
+    let at = Int.random(in: 0..<rules.count, using: &random)
+    let end = min(rules.count, at + Int.random(in: 2...150, using: &random))
+    var bytes = rules
+    bytes.removeSubrange(at..<end)
+    try Data(bytes).write(to: filterStore.fileURL)
+    let l = filterStore.load()
+    let survivors = [Set(l.allowedHandles), Set(l.blockedHandles), Set(l.keywords), [l.clef.avoid]]
+    if !Set(l.allowedHandles).isDisjoint(with: names[4...]) { swapped += 1 }
+    if places.indices.allSatisfy({ places[$0].overlaps(at..<end) || headers[$0 / 4].overlaps(at..<end) || survivors[$0 / 4].contains(names[$0]) }) {
+        ranges += 1
+    } else if CommandLine.arguments.count > 1 {
+        print("  rg", String(decoding: rules[max(0, at - 22)..<at], as: UTF8.self).debugDescription, "|", String(decoding: rules[end..<min(rules.count, end + 40)], as: UTF8.self).debugDescription)
+    }
+}
+print("  a range lost: \(ranges)/20000 kept every untouched entry of the lists still named, \(swapped) took other entries for allowed accounts")
 print("damage: \(k + kept)/\(n + damages.count) files kept every untouched entry (filters.json \(kept)/\(damages.count), \(withoutOriginal) of the rest without a copy of the original)")
 exit(k + kept == n + damages.count ? 0 : 1)
