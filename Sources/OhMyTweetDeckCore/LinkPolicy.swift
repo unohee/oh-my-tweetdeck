@@ -99,12 +99,11 @@ public enum LinkPolicy {
 }
 
 /// Decides the main-frame navigations of one column, remembering whether the current page comes from
-/// a link: when that page redirects to another site, the redirect still belongs to the link.
+/// a link: when that page redirects to another site, the redirect still belongs to the link. That
+/// ends when the reader clicks or types, because the page may then leave on their behalf, such as
+/// for a sign-in button.
 public struct LinkFollower: Sendable {
-    /// How long a page reached by a link may still redirect by script or meta refresh.
-    public static let redirectWindow: TimeInterval = 3
-
-    private enum Origin { case other, link, linkShown(Date), signIn }
+    private enum Origin { case other, link, linkShown, signIn }
     private var origin = Origin.other
     private var redirected: LinkPolicy.Destination?
 
@@ -113,13 +112,12 @@ public struct LinkFollower: Sendable {
     /// Where a navigation goes instead, or nil to let the column load it.
     /// - isClick: WebKit reports it as an activated link.
     /// - page: the address the column shows.
-    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?,
-                                 at now: Date = Date()) -> LinkPolicy.Destination? {
+    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?) -> LinkPolicy.Destination? {
         let destination = LinkPolicy.destination(for: url, from: service)
-        let follows = isFollowing(at: now)
+        let follows = origin == .link || origin == .linkShown
         guard destination == .column(url) else {
             // WebKit keeps reporting the redirects of a clicked link as clicks.
-            if case .signIn = origin { return nil }
+            if origin == .signIn { return nil }
             if isClick { return destination }
             // Sign-in flows hop through hosts nobody can list, so only a link may leave.
             guard follows || LinkPolicy.isRedirector(url) else { return nil }
@@ -140,28 +138,16 @@ public struct LinkFollower: Sendable {
         redirected = nil
     }
 
-    public mutating func pageShown(at now: Date = Date()) {
-        switch origin {
-        case .link: origin = .linkShown(now)
-        case .signIn: origin = .other
-        case .other, .linkShown: break
-        }
-    }
+    public mutating func pageShown() { origin = origin == .link ? .linkShown : .other }
 
     /// The load ended without showing a page.
     public mutating func loadFailed() {
-        switch origin {
-        case .link, .signIn: origin = .other
-        case .other, .linkShown: break
-        }
+        if origin != .linkShown { origin = .other }
     }
 
-    private func isFollowing(at now: Date) -> Bool {
-        switch origin {
-        case .other, .signIn: false
-        case .link: true
-        case .linkShown(let date): now.timeIntervalSince(date) < Self.redirectWindow
-        }
+    /// The reader clicked or typed in the page.
+    public mutating func userActed() {
+        if origin == .linkShown { origin = .other }
     }
 
     private static func withoutFragment(_ url: URL) -> String {

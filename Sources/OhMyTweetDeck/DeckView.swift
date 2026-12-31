@@ -200,15 +200,15 @@ struct RefreshButton: View {
     var body: some View {
         let state = status.columns[column] ?? LoadState()
         Button(action: action) {
-            if state.isLoading {
-                ProgressView().controlSize(.mini)
-            } else if state.failed || state.keptDraft {
+            if !state.isLoading, state.failed || state.keptDraft {
                 Image(systemName: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
             } else {
-                Image(systemName: "arrow.clockwise")
+                Image(systemName: "arrow.clockwise").opacity(state.isLoading ? 0 : 1)
             }
         }
         .buttonStyle(.borderless)
+        // An overlay, because VoiceOver sees a button that holds only a spinner as a bare spinner.
+        .overlay { if state.isLoading { ProgressView().controlSize(.mini).allowsHitTesting(false).accessibilityHidden(true) } }
         .frame(width: 16, height: 16)
         .help(help(state))
         .accessibilityLabel("Reload")

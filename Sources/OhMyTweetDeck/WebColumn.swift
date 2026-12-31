@@ -88,7 +88,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             source: AdBlockScript.source(enabled: AdBlock.isEnabled(in: .standard)),
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.adWorld))
         if column.service == .threads { feedFilter?.install(in: config) }
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = ColumnWebView(frame: .zero, configuration: config)
+        view.onUserInput = { [weak self, id = column.id] in self?.links[id]?.userActed() }
         view.customUserAgent = deckUserAgent
         view.allowsBackForwardNavigationGestures = true
         view.uiDelegate = self
