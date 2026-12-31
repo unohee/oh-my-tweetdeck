@@ -71,7 +71,8 @@ import Testing
 }
 
 @Suite struct LetterCaseTests {
-    @Test(arguments: [("ΦΩΣ", "φως"), ("φως", "ΦΩΣ"), ("Straße", "STRASSE"), ("STRASSE", "straße"), ("CAFÉ", "cafe\u{301}"), ("κέρδος", "ΚΕΡΔΟΣ"), ("ΚΕΡΔΟΣ", "κέρδος"), ("kırmızı", "KIRMIZI"), ("İndirim", "indirim"), ("скидка", "СКИДКА"), ("무료 강의", "무료 강의".decomposedStringWithCanonicalMapping)])
+    @Test(arguments: [("ΦΩΣ", "φως"), ("φως", "ΦΩΣ"), ("Straße", "STRASSE"), ("STRASSE", "straße"), ("CAFÉ", "cafe\u{301}"), ("κέρδος", "ΚΕΡΔΟΣ"), ("ΚΕΡΔΟΣ", "κέρδος"), ("kırmızı", "KIRMIZI"), ("İndirim", "indirim"), ("և", "ԵՎ"), ("Եվ", "և"), ("և", "ԵՒ"), ("ᾳ", "ΑΙ"), ("Μάιος", "ΜΑΙΟΣ"), ("Μάιος", "ΜΑΪΟΣ"), ("Ì", "i̇̀"),
+                      ("δωρεάν μάθημα", "ΔΩΡΕΑΝ μάθημα"), ("ΔΩΡΕΑΝ μάθημα", "δωρεάν ΜΑΘΗΜΑ"), ("δωρεάν ai", "ΔΩΡΕΑΝ AI"), ("скидка", "СКИДКА"), ("무료 강의", "무료 강의".decomposedStringWithCanonicalMapping)])
     func keywordsMatchInAnyLetterCase(_ entry: String, _ text: String) {
         for rules in [FilterRules(keywords: [entry], hookPhrases: []), FilterRules(hookPhrases: [entry])] {
             #expect(RuleEngine.evaluate(FeedPost(id: "1", handle: "a", text: "1 \(text) 2"), rules: rules).isHidden)
@@ -80,7 +81,7 @@ import Testing
         #expect(RuleEngine.evaluate(FeedPost(id: "1", handle: "7\(text)", text: ""), rules: pattern).isHidden)
     }
 
-    @Test(arguments: [("cafe", "café"), ("ποτέ", "πότε"), ("sık", "sik"), ("sik", "sık"), ("ı", "i"), ("ai", "ＡＩ"), ("ß", "s")])
+    @Test(arguments: [("cafe", "café"), ("ποτέ", "πότε"), ("sık", "sik"), ("sik", "sık"), ("ı", "i"), ("ai", "ＡＩ"), ("ß", "s"), ("ποτέ μου", "ΠΟΤΕ σου"), ("ου", "ով")])
     func differentLettersStayDifferent(_ entry: String, _ text: String) {
         #expect(RuleEngine.evaluate(FeedPost(id: "1", handle: "a", text: text), rules: FilterRules(keywords: [entry], hookPhrases: [])) == .show)
     }

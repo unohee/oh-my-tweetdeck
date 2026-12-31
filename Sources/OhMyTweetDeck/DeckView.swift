@@ -242,7 +242,7 @@ struct FilterBadge: View {
         let (symbol, tint, help) = describe(state)
         HStack(spacing: 3) {
             Image(systemName: symbol)
-            if filter.rules.enabled, state.status != "inactive", state.hidden > 0 { Text("\(state.hidden)").monospacedDigit() }
+            if filter.rules.enabled, state.hidden > 0 { Text("\(state.hidden)").monospacedDigit() }
         }
         .font(.system(size: 10, weight: .medium))
         .foregroundStyle(tint)
@@ -254,7 +254,7 @@ struct FilterBadge: View {
             return ("line.3.horizontal.decrease.circle", .secondary.opacity(0.5), "Feed filter is off")
         }
         if s.status == "inactive" {
-            return ("exclamationmark.triangle", .orange, "Feed filter found no posts it can read on this page (Threads layout may have changed); nothing is hidden")
+            return ("exclamationmark.triangle", .orange, "Feed filter found no post text it can read on this page (Threads layout may have changed); posts you want hidden may show")
         }
         if filter.rules.clef.enabled, filter.clefOnline == false {
             return ("line.3.horizontal.decrease.circle.fill", .orange, "\(s.hidden) hidden · no usable answer from the Clef server, rules only")

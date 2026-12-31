@@ -128,6 +128,8 @@ final class FeedFilterController: ObservableObject {
                 cache.set(post.cacheKey, verdict)
                 hides.append(Self.payload(post, reason: reason))
                 hiddenIDs[column, default: []].insert(post.id)
+            case .show where post.text.isEmpty, .needsModel where post.text.isEmpty:
+                break
             case .show:
                 cache.set(post.cacheKey, verdict)
             case .needsModel:

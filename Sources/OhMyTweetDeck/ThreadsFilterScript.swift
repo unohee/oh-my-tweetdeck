@@ -8,7 +8,9 @@ let threadsFilterScript = #"""
 // Structure, measured on www.threads.com 2026-12-02:
 //   - one post = one [data-pressable-container] element (not nested);
 //   - its permalink is the a[href*="/post/"] that wraps the <time> element: /@handle/post/<code>;
-//   - body text = span[dir="auto"] inside the post, outside links and buttons, without <time>;
+//   - body text = span[dir="auto"] inside the post, outside links and buttons, without <time>; none of
+//     66 posts (home, search, profile, 2027-01-01) showed any other text outside links and buttons,
+//     and none of the 44 on home and search was without text;
 //   - the feed is virtualised: nodes are removed while scrolling and re-created later, so verdicts
 //     are kept here by post id and re-applied whenever a node appears.
 // Selectors come from a live site and rot.
@@ -22,7 +24,7 @@ let threadsFilterScript = #"""
   const POST = '[data-pressable-container]';
   const verdicts = new Map();      // id -> {hide, reason}
   const revealed = new Set();      // ids the reader chose to show
-  const sent = new Set();          // ids already reported to native
+  const sent = new Set();          // posts already reported to native, again once they have text
   let enabled = true;
   let lastStatus = '';
 
@@ -63,7 +65,22 @@ let threadsFilterScript = #"""
       const t = s.innerText.trim();
       if (t) parts.push(t);
     }
-    return { id: m[2], handle: handleOf(m[1]), text: parts.join('\n') };
+    return { id: m[2], handle: handleOf(m[1]), text: parts.join('\n') || looseText(el) };
+  }
+
+  function looseText(el) {
+    const lines = [];
+    let last = null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.data;
+      let block = walker.currentNode.parentElement;
+      if (block.closest(POST) !== el || block.closest('a,button,[role="button"],time,svg,style,script,noscript')) continue;
+      while (block !== el && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+      if (block === last) lines[lines.length - 1] += text; else lines.push(text);
+      last = block;
+    }
+    return lines.map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
   }
 
   function apply(el, id) {
@@ -80,18 +97,19 @@ let threadsFilterScript = #"""
 
   function scan() {
     const fresh = [];
-    let read = 0;
+    let hasText = false;
     for (const el of document.querySelectorAll(POST)) {
       const p = parse(el);
       const id = p ? p.id : '';
       el.setAttribute('data-omt-id', id);
       apply(el, id);
       if (!p) continue;
-      read++;
-      if (!sent.has(id) && filteredPage()) { sent.add(id); fresh.push(p); }
+      if (p.text) hasText = true;
+      const version = p.text ? id : `${id} without text`;
+      if (!sent.has(version) && filteredPage()) { sent.add(version); fresh.push(p); }
     }
     if (fresh.length) handler.postMessage({ type: 'posts', posts: fresh });
-    const status = !filteredPage() ? 'paused' : read ? 'active' : 'inactive';
+    const status = !filteredPage() ? 'paused' : hasText ? 'active' : 'inactive';
     if (status !== lastStatus) { lastStatus = status; handler.postMessage({ type: 'status', status, path: location.pathname }); }
   }
 

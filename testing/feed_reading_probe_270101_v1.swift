@@ -1,7 +1,7 @@
 // Created: 2027-01-01
-// Purpose: What the Threads filter does with posts it cannot read: eight broken markups on a fresh page, in a reused node, beside a readable post and after it recovers, handles whose link holds a stray %, and posts whose link reads but whose text does not.
+// Purpose: What the Threads filter does with posts it cannot read: eight broken markups on a fresh page, in a reused node, beside a readable post and after it recovers, handles whose link holds a stray %, text that moved out of the measured element, pages where no post has text to read, and text that arrives after its post.
 // Dependencies: WebKit, the sources run_app_probe.sh adds; simulated www.threads.com pages, no network, no cookies, no keychain
-// Test Status: manual, about 20 s; 45/48, the three textless markups are a known gap
+// Test Status: manual, about 25 s
 // Usage: testing/run_app_probe.sh testing/feed_reading_probe_270101_v1.swift
 import AppKit
 import OhMyTweetDeckCore
@@ -23,9 +23,14 @@ let unreadable = [
     ("no handle", link("/post/X1")), ("no id", link("/@walker/post/")), ("another site's address", link("https://example.com/post/X1")),
     ("nothing in it", ""), ("button for a link", "<button data-href=\"/@walker/post/X1\"><time>3h</time></button><p>\(spam)</p>"),
 ]
+let moved = [
+    ("a span without dir", "<span>a giveaway today</span>", true), ("a div", "<div dir=\"auto\">a giveaway today</div>", true),
+    ("a paragraph", "a giveaway today", true), ("a word split by markup", "a give<b>away</b>\n   today", true),
+    ("two blocks", "<div>a give</div><div>away today</div>", false), ("a label", "<div role=\"button\">giveaway</div>tea", false),
+]
 let textless = [
-    ("text in a span without dir", "<span>a giveaway today</span>"), ("text in a div", "<div dir=\"auto\">a giveaway today</div>"),
-    ("text in a paragraph", "a giveaway today"),
+    ("text in the post's own link", "<a href=\"/@walker/post/C1\">\(spam)</a>"), ("text in a button", "<div role=\"button\">\(spam)</div>"),
+    ("text drawn as a picture", "<svg><title>a giveaway today</title></svg>"), ("only a picture", "<img alt=\"\">"),
 ]
 
 @MainActor final class Page: NSObject, WKNavigationDelegate {
@@ -118,16 +123,28 @@ let textless = [
         await expect(page, handle == "50%off" ? "xxo active" : "oxo active", "handle \(handle)")
         page.close()
     }
-    for (name, body) in textless {
+    for (name, body, hides) in moved {
         let page = Page()
         await page.load([post("walker", "C1", body), post("runner", "C2", body)])
-        await expect(page, "oo inactive", name)
+        await expect(page, hides ? "xx active" : "oo active", "text in \(name)")
         page.close()
     }
-    let pictures = Page()
-    await pictures.load([post("walker", "D1", "<img alt=\"\">"), post("runner", "D2", "<img alt=\"\">")])
-    await expect(pictures, "oo active", "posts of only a picture")
-    pictures.close()
+    for (name, body) in textless {
+        let page = Page()
+        await page.load([post("walker", "C1", body), post("50%25off", "C2", body)])
+        await expect(page, "ox inactive", "\(name), every post")
+        await page.refill(0, post("runner", "C3"))
+        await expect(page, "xx active", "\(name), beside a post with text")
+        page.close()
+    }
+    for (name, early) in [("nothing", ""), ("a picture", "<img alt=\"\">"), ("a label", "<div role=\"button\">Translate</div>")] {
+        let page = Page()
+        await page.load([post("walker", "E1", early), post("runner", "E2", "<span dir=\"auto\">tea</span>")])
+        await expect(page, "oo active", "\(name) before the text")
+        await page.refill(0, post("walker", "E1"))
+        await expect(page, "xo active", "text after \(name)")
+        page.close()
+    }
     for folder in Page.folders { try? FileManager.default.removeItem(at: folder) }
     print("posts the filter cannot read: \(right)/\(total) states right")
     exit(right == total ? 0 : 1)

@@ -160,7 +160,7 @@ Threads has no home-feed API, so a content script in Threads columns reads each 
 1. **Rules** (instant, on your Mac): always-show accounts, hidden accounts, handle patterns
    (default `.ai`), keywords and hook phrases, matched in any letter case. Saved in
    `filters.json` next to `columns.json`.
-2. **Clef** (optional, off by default): posts the rules let through are judged by a local
+2. **Clef** (optional, off by default): posts with text that the rules let through are judged by a local
    [clef-flash](https://huggingface.co/mlx-community/clef-flash-4bit) SystemOne server, one post at
    a time, against your own "hide posts like…" description. Post text goes only to that server.
 
@@ -172,7 +172,9 @@ python "$SNAP/clef_mlx.py" serve --port 8765      # the app's default URL is htt
 
 If the server is down or answers garbage (anything but a probability from 0 to 1 for each question
 asked), posts are shown and the header turns orange; the rules keep working. If Threads changes its
-markup so no post on the page can be read, nothing is hidden and the header shows a warning.
+markup so no post on the page, or no text in any of them, can be read, the header shows a warning.
+A post whose link cannot be read is never hidden; where only the text is missing, the account rules
+still work.
 
 ## Layout
 

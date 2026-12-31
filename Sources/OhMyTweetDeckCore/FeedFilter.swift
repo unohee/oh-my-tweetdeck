@@ -146,24 +146,69 @@ public enum RuleEngine {
         return rules.clef.enabled ? .needsModel : .show
     }
 
-    private static let greek = Locale(identifier: "el"), turkish = Locale(identifier: "tr")
+    /// Languages that pair other letters than Unicode does, and the letters concerned.
+    private static let ownPairs: [(language: Locale, letters: Set<Character>)] = [
+        (Locale(identifier: "tr"), ["i", "ı", "I", "İ"]),
+        (Locale(identifier: "lt"), ["Ì", "Í", "Ĩ", "i̇̀", "i̇́", "i̇̃"]),
+    ]
 
-    /// Unicode case folding, plus the two spellings it leaves out: Greek capitals carry no accent
-    /// (`κέρδος`, `ΚΕΡΔΟΣ`), and Turkish pairs `ı` with `I` and `i` with `İ`.
     private static func firstMatch(_ entries: [String], in text: String) -> String? {
-        func folded(_ s: String) -> String { s.folding(options: .caseInsensitive, locale: nil) }
-        func accentless(_ s: String) -> String? {
-            let capitals = s.uppercased(with: greek)
-            return capitals == s.uppercased() ? nil : capitals
-        }
-        let foldedText = folded(text), turkishText = text.lowercased(with: turkish), accentlessText = accentless(text)
+        let foldedText = caseFolded(text)
+        lazy var greekText = text.contains(where: GreekLetter.isGreek) ? GreekLetter.letters(text) : []
         return entries.lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { entry in
             guard !entry.isEmpty else { return false }
-            if foldedText.contains(folded(entry)) { return true }
-            if entry.contains(where: "iıIİ".contains), turkishText.contains(entry.lowercased(with: turkish)) { return true }
-            if let capitals = accentless(entry) { return text.contains(capitals) }
-            return accentlessText?.contains(entry) == true
+            return foldedText.contains(caseFolded(entry))
+                || ownPairs.contains { language, letters in
+                    entry.contains(where: letters.contains)
+                        && text.lowercased(with: language).contains(entry.lowercased(with: language))
+                }
+                || entry.contains(where: GreekLetter.isGreek) && GreekLetter.find(entry, in: greekText)
         }?.lowercased()
+    }
+
+    /// Small letters by way of the capitals, so `ς` meets `σ` and `ß` meets `SS`. The capital of `ı` is `I`,
+    /// which would make it an `i`; the Armenian `և` is `ԵՎ` in capitals but `ԵՒ` in Unicode's tables.
+    fileprivate static func caseFolded(_ s: String) -> String {
+        let folded = s.split(separator: "ı", omittingEmptySubsequences: false)
+            .map { $0.lowercased().uppercased().lowercased() }.joined(separator: "ı")
+        return folded.unicodeScalars.contains("ւ") ? folded.replacingOccurrences(of: "եւ", with: "եվ") : folded
+    }
+}
+
+/// Greek words in capitals carry no accent (`κέρδος`, `ΚΕΡΔΟΣ`), while in small letters it tells
+/// words apart (`ποτέ`, `πότε`).
+private struct GreekLetter {
+    let folded: String, bare: String, isBareCapital: Bool
+
+    static func isGreek(_ letter: Character) -> Bool {
+        letter.unicodeScalars.first.map { (0x370...0x3FF).contains($0.value) || (0x1F00...0x1FFF).contains($0.value) } ?? false
+    }
+
+    static func letters(_ s: String) -> [GreekLetter] {
+        s.flatMap { letter in
+            guard isGreek(letter) else {
+                let small = letter.lowercased()
+                return [GreekLetter(folded: small, bare: small, isBareCapital: false)]
+            }
+            let written = String(letter)
+            let isBareCapital = letter.isUppercase && written.uppercased(with: Locale(identifier: "el")) == written
+            return RuleEngine.caseFolded(written).map {
+                let folded = String($0)
+                return GreekLetter(folded: folded, bare: folded.folding(options: .diacriticInsensitive, locale: nil), isBareCapital: isBareCapital)
+            }
+        }
+    }
+
+    func spells(_ other: GreekLetter) -> Bool {
+        folded == other.folded || bare == other.bare && (isBareCapital || other.isBareCapital)
+    }
+
+    static func find(_ entry: String, in text: [GreekLetter]) -> Bool {
+        guard !text.isEmpty else { return false }
+        let entry = letters(entry)
+        return text.indices.dropLast(entry.count - 1).contains { start in
+            zip(text[start...], entry).allSatisfy { $0.spells($1) }
+        }
     }
 }
 
