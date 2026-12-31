@@ -146,7 +146,7 @@ public enum RuleEngine {
         return rules.clef.enabled ? .needsModel : .show
     }
 
-    /// Languages that pair other letters than Unicode does, and the letters concerned.
+    /// Turkish and Lithuanian pair other letters than Unicode's default.
     private static let ownPairs: [(language: Locale, letters: Set<Character>)] = [
         (Locale(identifier: "tr"), ["i", "ı", "I", "İ"]),
         (Locale(identifier: "lt"), ["Ì", "Í", "Ĩ", "i̇̀", "i̇́", "i̇̃"]),
@@ -166,8 +166,8 @@ public enum RuleEngine {
         }?.lowercased()
     }
 
-    /// Small letters by way of the capitals, so `ς` meets `σ` and `ß` meets `SS`. The capital of `ı` is `I`,
-    /// which would make it an `i`; the Armenian `և` is `ԵՎ` in capitals but `ԵՒ` in Unicode's tables.
+    /// In Unicode's tables the capital of `ı` is `I`, which has `i` for a small letter, and the capitals of
+    /// the Armenian `և` are `ԵՒ`, where Armenian writes `ԵՎ`.
     fileprivate static func caseFolded(_ s: String) -> String {
         let folded = s.split(separator: "ı", omittingEmptySubsequences: false)
             .map { $0.lowercased().uppercased().lowercased() }.joined(separator: "ı")

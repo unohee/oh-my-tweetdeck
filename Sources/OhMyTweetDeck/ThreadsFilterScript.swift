@@ -24,7 +24,7 @@ let threadsFilterScript = #"""
   const POST = '[data-pressable-container]';
   const verdicts = new Map();      // id -> {hide, reason}
   const revealed = new Set();      // ids the reader chose to show
-  const sent = new Set();          // posts already reported to native, again once they have text
+  const sent = new Set();          // already reported to native
   let enabled = true;
   let lastStatus = '';
 
