@@ -103,8 +103,6 @@ public enum LinkPolicy {
 /// column to another site, however it tries: link, script, meta refresh, form or server redirect.
 /// Only sign-in pages may, because they hop through hosts nobody can list.
 public struct LinkFollower: Sendable {
-    /// `other`: a load the app started, or a sign-in or outside page. `signIn`: a load passing
-    /// through a sign-in host.
     private enum Origin { case other, deckPage, signIn }
     private var origin = Origin.other
     private var redirected: (to: LinkPolicy.Destination, at: Date)?
