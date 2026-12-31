@@ -25,14 +25,19 @@ public struct ClefClassifier: Sendable {
             .flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
     }
 
+    /// What the reader wants to see; nil when the setting is empty and the question is not asked.
+    private var want: String? {
+        let want = settings.want.trimmingCharacters(in: .whitespacesAndNewlines)
+        return want.isEmpty ? nil : want
+    }
+
     /// The SystemOne request body for one post.
     func requestBody(for post: FeedPost) -> [String: Any] {
         var questions: [String: Any] = [
             "avoid": ["type": "noul",
                       "instructions": "Is this social media post one the reader does NOT want to see? The reader wants to avoid: \(settings.avoid)"],
         ]
-        let want = settings.want.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !want.isEmpty {
+        if let want {
             questions["want"] = ["type": "noul",
                                  "instructions": "Is this social media post one the reader wants to see? The reader wants: \(want)"]
         }
@@ -40,7 +45,8 @@ public struct ClefClassifier: Sendable {
         return ["model": "clef-flash", "state": state, "questions": questions]
     }
 
-    /// Raw probabilities from the server. Throws on transport, HTTP or shape errors.
+    /// Raw probabilities from the server. Throws on transport and HTTP errors, and when a question
+    /// that was asked has no answer between 0 and 1.
     public func probabilities(for post: FeedPost) async throws -> (avoid: Double, want: Double?) {
         guard let base else { throw ClefError(message: "Invalid Clef server URL") }
         var request = URLRequest(url: base.appending(path: "v1/systemone"))
@@ -53,10 +59,9 @@ public struct ClefClassifier: Sendable {
             throw ClefError(message: "HTTP \(response.statusCode)")
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let answers = json["answers"] as? [String: Any],
-              let avoid = Self.noul(answers["avoid"])
+              let answers = json["answers"] as? [String: Any]
         else { throw ClefError(message: "Unexpected response from Clef") }
-        return (avoid, Self.noul(answers["want"]))
+        return (try Self.probability("avoid", in: answers), try want.map { _ in try Self.probability("want", in: answers) })
     }
 
     /// Show/hide decision. Any failure shows the post: the filter never hides on error.
@@ -84,14 +89,17 @@ public struct ClefClassifier: Sendable {
         var request = URLRequest(url: base.appending(path: "v1/models"))
         request.timeoutInterval = 5
         guard let (data, response) = try? await transport.send(request),
-              (200..<300).contains(response.statusCode) else { return false }
-        return String(decoding: data, as: UTF8.self).lowercased().contains("clef")
+              (200..<300).contains(response.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = json["data"] as? [[String: Any]] else { return false }
+        return models.contains { ($0["id"] as? String)?.lowercased().contains("clef") == true }
     }
 
-    private static func noul(_ answer: Any?) -> Double? {
-        guard let a = answer as? [String: Any] else { return nil }
-        if let v = a["noul"] as? Double { return v }
-        if let v = a["noul"] as? NSNumber { return v.doubleValue }
-        return nil
+    private static func probability(_ question: String, in answers: [String: Any]) throws -> Double {
+        // JSONSerialization turns true and false into NSNumber as well.
+        guard let number = (answers[question] as? [String: Any])?["noul"] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(), (0...1).contains(number.doubleValue)
+        else { throw ClefError(message: "No probability from Clef for \"\(question)\"") }
+        return number.doubleValue
     }
 }

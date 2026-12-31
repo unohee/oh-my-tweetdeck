@@ -134,24 +134,37 @@ public enum RuleEngine {
         if rules.blockedHandles.contains(where: { FilterRules.normalize($0) == handle }) {
             return .hide(reason: "blocked account")
         }
-        if let p = firstMatch(rules.handlePatterns.map { $0.lowercased() }, in: handle) {
+        if let p = firstMatch(rules.handlePatterns, in: post.handle) {
             return .hide(reason: "handle contains \"\(p)\"")
         }
-        let text = post.text.lowercased()
-        if let k = firstMatch(rules.keywords.map { $0.lowercased() }, in: text) {
+        if let k = firstMatch(rules.keywords, in: post.text) {
             return .hide(reason: "keyword \"\(k)\"")
         }
-        if let h = firstMatch(rules.hookPhrases.map { $0.lowercased() }, in: text) {
+        if let h = firstMatch(rules.hookPhrases, in: post.text) {
             return .hide(reason: "hook phrase \"\(h)\"")
         }
         return rules.clef.enabled ? .needsModel : .show
     }
 
-    private static func firstMatch(_ needles: [String], in haystack: String) -> String? {
-        needles.first { needle in
-            let n = needle.trimmingCharacters(in: .whitespaces)
-            return !n.isEmpty && haystack.contains(n)
-        }?.trimmingCharacters(in: .whitespaces)
+    private static let greek = Locale(identifier: "el"), turkish = Locale(identifier: "tr")
+
+    /// Unicode case folding, plus the two spellings it leaves out: Greek capitals carry no accent
+    /// (`κέρδος`, `ΚΕΡΔΟΣ`), and Turkish pairs `ı` with `I` and `i` with `İ`.
+    /// An accent or a dot still tells two words in small letters apart.
+    private static func firstMatch(_ entries: [String], in text: String) -> String? {
+        func folded(_ s: String) -> String { s.folding(options: .caseInsensitive, locale: nil) }
+        func accentless(_ s: String) -> String? {
+            let capitals = s.uppercased(with: greek)
+            return capitals == s.uppercased() ? nil : capitals
+        }
+        let foldedText = folded(text), turkishText = text.lowercased(with: turkish), accentlessText = accentless(text)
+        return entries.lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { entry in
+            guard !entry.isEmpty else { return false }
+            if foldedText.contains(folded(entry)) { return true }
+            if entry.contains(where: "iıIİ".contains), turkishText.contains(entry.lowercased(with: turkish)) { return true }
+            if let capitals = accentless(entry) { return text.contains(capitals) }
+            return accentlessText?.contains(entry) == true
+        }?.lowercased()
     }
 }
 

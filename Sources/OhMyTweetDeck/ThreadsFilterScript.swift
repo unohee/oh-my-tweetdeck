@@ -11,7 +11,8 @@ let threadsFilterScript = #"""
 //   - body text = span[dir="auto"] inside the post, outside links and buttons, without <time>;
 //   - the feed is virtualised: nodes are removed while scrolling and re-created later, so verdicts
 //     are kept here by post id and re-applied whenever a node appears.
-// Selectors come from a live site and rot. When none match, nothing is hidden and status says so.
+// Selectors come from a live site and rot. A post that cannot be read is never hidden, and when none
+// can be read, status says so.
 (() => {
   if (window.__omt) return;
   // Login flows hop to instagram.com / meta.com in the same web view: stay out of those pages.
@@ -45,6 +46,11 @@ let threadsFilterScript = #"""
     return links[0] || null;
   }
 
+  // decodeURIComponent throws on a stray %, which would end the scan at this post.
+  function handleOf(segment) {
+    try { return decodeURIComponent(segment); } catch { return segment; }
+  }
+
   function parse(el) {
     const a = permalink(el);
     if (!a) return null;
@@ -59,7 +65,7 @@ let threadsFilterScript = #"""
       const t = s.innerText.trim();
       if (t) parts.push(t);
     }
-    return { id: m[2], handle: decodeURIComponent(m[1]), text: parts.join('\n') };
+    return { id: m[2], handle: handleOf(m[1]), text: parts.join('\n') };
   }
 
   function apply(el, id) {
@@ -75,18 +81,19 @@ let threadsFilterScript = #"""
   }
 
   function scan() {
-    const nodes = document.querySelectorAll(POST);
     const fresh = [];
-    for (const el of nodes) {
-      let id = el.getAttribute('data-omt-id');
+    let read = 0;
+    for (const el of document.querySelectorAll(POST)) {
       const p = parse(el);
-      if (p && p.id !== id) { id = p.id; el.setAttribute('data-omt-id', id); }
-      if (!id) continue;
+      const id = p ? p.id : '';
+      el.setAttribute('data-omt-id', id);
       apply(el, id);
-      if (p && !sent.has(id) && filteredPage()) { sent.add(id); fresh.push(p); }
+      if (!p) continue;
+      read++;
+      if (!sent.has(id) && filteredPage()) { sent.add(id); fresh.push(p); }
     }
     if (fresh.length) handler.postMessage({ type: 'posts', posts: fresh });
-    const status = !filteredPage() ? 'paused' : nodes.length ? 'active' : 'inactive';
+    const status = !filteredPage() ? 'paused' : read ? 'active' : 'inactive';
     if (status !== lastStatus) { lastStatus = status; handler.postMessage({ type: 'status', status, path: location.pathname }); }
   }
 
