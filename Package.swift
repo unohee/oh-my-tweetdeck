@@ -26,7 +26,8 @@ let package = Package(
         .binaryTarget(name: "Sparkle", path: "Vendor/Sparkle/Sparkle.xcframework"),
         .testTarget(
             name: "OhMyTweetDeckCoreTests",
-            dependencies: ["OhMyTweetDeckCore"]
+            dependencies: ["OhMyTweetDeckCore"],
+            resources: [.copy("x-lengths.json")]
         ),
     ],
     swiftLanguageModes: [.v5]
