@@ -89,7 +89,7 @@ struct ComposerView: View {
             model.draftAttachment = file
             return true
         } isTargeted: { isDropTargeted = $0 }
-        .disabled(model.isRewriting)
+        .disabled(model.isRewriting || model.isPosting)
         .onAppear { editorFocused = true }
         .onChange(of: model.composeFocusRequest) { editorFocused = true }
     }
@@ -105,13 +105,13 @@ private struct StatusLine: View {
         } else if let error = model.rewriteError {
             Label("AI: \(error)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 .lineLimit(1).textSelection(.enabled)
-        } else if let (service, state) = Service.postTargets.compactMap({ s in model.outcomes[s].map { (s, $0) } }).last {
-            switch state {
-            case .sending: Label("\(service.displayName): sending…", systemImage: "arrow.up.circle").foregroundStyle(.secondary)
-            case .posted: Label(summary, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-            case .failed(let message): Label("\(service.displayName): \(message)", systemImage: "xmark.octagon.fill")
-                .foregroundStyle(.red).textSelection(.enabled)
-            }
+        } else if let sending = services(where: { $0 == .sending }).first {
+            Label("\(sending.displayName): sending…", systemImage: "arrow.up.circle").foregroundStyle(.secondary)
+        } else if !problems.isEmpty {
+            Label(problems.joined(separator: "  ·  "), systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(hasFailure ? .red : .orange).lineLimit(1).textSelection(.enabled).help(problems.joined(separator: "\n"))
+        } else if !model.outcomes.isEmpty {
+            Label(summary, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else if let (service, text, color) = firstIssue {
             Text("\(service.displayName): \(text)").foregroundStyle(color)
         } else {
@@ -119,9 +119,26 @@ private struct StatusLine: View {
         }
     }
 
+    private func services(where matches: (AppModel.OutcomeState) -> Bool) -> [Service] {
+        Service.postTargets.filter { model.outcomes[$0].map(matches) ?? false }
+    }
+
+    private var hasFailure: Bool {
+        !services { if case .failed = $0 { return true } else { return false } }.isEmpty
+    }
+
+    private var problems: [String] {
+        Service.postTargets.compactMap { service in
+            switch model.outcomes[service] {
+            case .failed(let message), .unconfirmed(let message): return "\(service.displayName): \(message)"
+            case .sending, .posted, nil: return nil
+            }
+        }
+    }
+
     private var summary: String {
-        let posted = Service.postTargets.filter { if case .posted = model.outcomes[$0] { return true }; return false }
-        return "Posted to " + posted.map(\.displayName).joined(separator: ", ")
+        "Posted to " + services { if case .posted = $0 { return true } else { return false } }
+            .map(\.displayName).joined(separator: ", ")
     }
 
     private var firstIssue: (Service, String, Color)? {
@@ -145,11 +162,17 @@ private struct TargetChip: View {
         let selected = model.targets.contains(service)
         let remaining = TextMetrics.remaining(model.draftText, for: service)
         let accent = Color(rgb: service.accentRGB)
+        let delivered = model.session.delivered.contains(service)
         Button {
-            if selected { model.targets.remove(service) } else { model.targets.insert(service) }
+            model.toggleTarget(service)
         } label: {
             HStack(spacing: 6) {
-                Circle().fill(accent.opacity(selected ? 1 : 0.45)).frame(width: 8, height: 8)
+                if delivered {
+                    Image(systemName: unconfirmed ? "questionmark.circle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 10)).foregroundStyle(unconfirmed ? .orange : .green)
+                } else {
+                    Circle().fill(accent.opacity(selected ? 1 : 0.45)).frame(width: 8, height: 8)
+                }
                 Text(service.displayName).fontWeight(.medium)
                     .foregroundStyle(selected ? .primary : .secondary)
                 Text("\(remaining)")
@@ -163,7 +186,19 @@ private struct TargetChip: View {
         }
         .buttonStyle(.plain)
         .focusable(false)
-        .help(selected ? "Posting to \(service.displayName) — click to skip" : "Click to post to \(service.displayName)")
+        .help(help(selected: selected, delivered: delivered))
+    }
+
+    private var unconfirmed: Bool {
+        if case .unconfirmed = model.outcomes[service] { return true } else { return false }
+    }
+
+    private func help(selected: Bool, delivered: Bool) -> String {
+        if delivered {
+            return (unconfirmed ? "May already be on \(service.displayName)" : "Already on \(service.displayName)")
+                + ", so a retry skips it — click to send it there again"
+        }
+        return selected ? "Posting to \(service.displayName) — click to skip" : "Click to post to \(service.displayName)"
     }
 }
 

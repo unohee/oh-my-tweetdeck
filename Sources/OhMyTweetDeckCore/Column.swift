@@ -19,11 +19,17 @@ public struct Column: Codable, Identifiable, Hashable, Sendable {
         self.width = min(max(width, Column.widthRange.lowerBound), Column.widthRange.upperBound)
     }
 
-    /// Absolute URL the column loads.
-    public var url: URL {
-        // Feed.path may contain a query string, so resolve relative to the origin.
-        URL(string: feed.path, relativeTo: service.origin)!.absoluteURL
+    /// Only a column without a readable service or path is given up.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: (try? c.decode(UUID.self, forKey: .id)) ?? UUID(),
+                  service: try c.decode(Service.self, forKey: .service),
+                  feed: try c.decode(Feed.self, forKey: .feed),
+                  width: (try? c.decode(Double.self, forKey: .width)) ?? Column.defaultWidth)
     }
+
+    /// Absolute URL the column loads.
+    public var url: URL { service.page(for: feed.path) }
 
     /// The deck a first launch starts with: home of every service side by side.
     public static var defaultDeck: [Column] {
@@ -31,8 +37,8 @@ public struct Column: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// Persists the column layout as JSON. Reads never throw: a missing or corrupt file
-/// yields the default deck so the app always starts.
+/// Persists the column layout as JSON. Reads never throw: a damaged file yields the columns that
+/// can still be read, and a file without any yields the default deck, so the app always starts.
 public struct ColumnStore: Sendable {
     public let fileURL: URL
 
@@ -47,20 +53,22 @@ public struct ColumnStore: Sendable {
     }
 
     public func load() -> [Column] {
-        guard let data = try? Data(contentsOf: fileURL),
-              let columns = try? JSONDecoder().decode([Column].self, from: data),
-              !columns.isEmpty
-        else { return Column.defaultDeck }
-        return columns
+        let columns = (try? Data(contentsOf: fileURL)).map(Self.read) ?? []
+        return columns.isEmpty ? Column.defaultDeck : columns
     }
 
     public func save(_ columns: [Column]) throws {
-        try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        // Atomic write so a crash mid-save cannot leave a truncated layout.
-        try encoder.encode(columns).write(to: fileURL, options: .atomic)
+        try SavedFile.save(columns, to: fileURL, read: Self.read)
+    }
+
+    static func read(_ data: Data) -> [Column] {
+        let list = try? JSONDecoder().decode(Readable<Column>.self, from: data)
+        var seen: Set<UUID> = []
+        return (list?.elements ?? SavedFile.salvage(Column.self, from: data)).map { column in
+            var column = column
+            if !seen.insert(column.id).inserted { column.id = UUID() }
+            return column
+        }
     }
 }
 
