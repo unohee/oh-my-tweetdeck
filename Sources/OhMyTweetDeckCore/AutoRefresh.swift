@@ -116,8 +116,15 @@ public enum AutoRefresh {
       const scrollTop = Math.max(window.scrollY || 0, document.scrollingElement ? document.scrollingElement.scrollTop : 0, ...main);
       const a = document.activeElement;
       const focused = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
-      const draft = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]'))
-        .find(e => ((e.value !== undefined ? e.value : e.innerText) || '').trim().length > 0);
+      const inside = e => e.shadowRoot || (e.tagName === 'IFRAME' ? e.contentDocument : null);
+      const elements = root => Array.from(root.querySelectorAll('*'))
+        .flatMap(e => { const r = inside(e); return r ? [e, ...elements(r)] : [e]; });
+      const holdsDraft = e => {
+        if (e.tagName !== 'TEXTAREA' && !(e.isContentEditable && e.hasAttribute('contenteditable'))) return false;
+        if (e.readOnly || e.disabled || e.getClientRects().length === 0) return false;
+        return ((e.tagName === 'TEXTAREA' ? e.value : e.innerText) || '').trim().length > 0;
+      };
+      const draft = elements(document).find(holdsDraft);
       const drafts = !!draft;
       const tag = e => e ? e.tagName + '[' + (e.getAttribute('aria-label') || e.getAttribute('name') || e.id || '') + ']' : '';
       const playing = Array.from(document.querySelectorAll('video, audio'))

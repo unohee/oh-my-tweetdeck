@@ -36,7 +36,8 @@ public enum LinkPolicy {
         // No readable target: let the browser follow the redirect itself.
         guard let raw, let target = URL(string: raw), target.scheme != nil else { return .browser(url) }
         guard isWeb(target) else { return .ignore }
-        return matches(target, hosts(of: service)) && !isRedirector(target) ? .column(target) : .browser(target)
+        if isRedirector(target) { return redirectDestination(target, from: service) }
+        return matches(target, hosts(of: service)) ? .column(target) : .browser(target)
     }
 
     /// Query parameters that hold the real address, or nil when `url` is not a redirector.

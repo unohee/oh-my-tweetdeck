@@ -81,3 +81,60 @@ import Testing
         #expect(s.failed && !s.isLoading && s.updated == t)
     }
 }
+
+/// Links wrapped in up to four redirectors, in any mix, from every service's column.
+@Suite struct NestedRedirectTests {
+    private struct Generator: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 29)
+        }
+    }
+
+    private static let wrappers = [
+        "https://l.threads.com/?e=x&u=", "https://l.instagram.com/?u=", "https://l.facebook.com/l.php?u=",
+        "https://www.youtube.com/redirect?event=c&q=", "https://www.google.com/url?q=", "http://L.THREADS.NET/?u=",
+    ]
+    private static let own: [Service: [String]] = [
+        .x: ["x.com", "mobile.twitter.com"], .threads: ["www.threads.com", "threads.net"],
+        .instagram: ["www.instagram.com"], .youtube: ["www.youtube.com", "youtu.be"],
+    ]
+    private static let external = ["github.com", "x.com.evil.org", "evil-threads.com", "example.co.kr"]
+    private static let unsafe = ["javascript:alert(1)", "file:///etc/passwd", "shortcuts://run", "tel:123"]
+    private static let paths = ["/", "/a?b=c&d=%26", "/p#frag", "/%ED%95%9C"]
+
+    @Test func everyLayerIsUnwrapped() {
+        var g = Generator(state: 1)
+        var wrong = 0
+        for i in 0..<20_000 {
+            let service = Service.allCases.randomElement(using: &g)!
+            let path = Self.paths.randomElement(using: &g)!
+            let target: String
+            switch i % 3 {
+            case 0: target = "https://" + Self.own[service]!.randomElement(using: &g)! + path
+            case 1: target = "https://" + Self.external.randomElement(using: &g)! + path
+            default: target = Self.unsafe.randomElement(using: &g)!
+            }
+            var link = target
+            for _ in 0..<Int.random(in: 1...4, using: &g) {
+                link = Self.wrappers.randomElement(using: &g)! + link.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+            }
+            let url = URL(string: target)!
+            let want: LinkPolicy.Destination = [.column(url), .browser(url), .ignore][i % 3]
+            if LinkPolicy.destination(for: URL(string: link)!, from: service) != want { wrong += 1 }
+        }
+        #expect(wrong == 0)
+    }
+
+    @Test func anotherServiceBehindTwoWrappersIsStillAnotherSite() {
+        let inner = "https%3A%2F%2Fwww.google.com%2Furl%3Fq%3Dhttps%253A%252F%252Fx.com%252Fa"
+        let url = URL(string: "https://l.threads.com/?u=" + inner)!
+        #expect(LinkPolicy.destination(for: url, from: .threads) == .browser(URL(string: "https://x.com/a")!))
+    }
+
+    @Test func anEmptyInnerWrapperGoesToTheBrowser() {
+        let url = URL(string: "https://l.threads.com/?u=https%3A%2F%2Fl.instagram.com%2F%3Fe%3D1")!
+        #expect(LinkPolicy.destination(for: url, from: .threads) == .browser(URL(string: "https://l.instagram.com/?e=1")!))
+    }
+}
