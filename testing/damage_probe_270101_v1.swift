@@ -52,15 +52,15 @@ let k = good.reduce(0, +), n = all.reduce(0, +)
 print("columns.json: \(k)/\(n) files kept every untouched column")
 
 let filterStore = FilterRuleStore(fileURL: file.deletingLastPathComponent().appendingPathComponent("filters.json"))
-let names = (0..<12).map { "account_\($0)_x" }
-try filterStore.save(FilterRules(allowedHandles: Array(names[..<4]), blockedHandles: Array(names[4..<8]), keywords: Array(names[8...])))
+let names = (0..<13).map { "account_\($0)_x" }
+try filterStore.save(FilterRules(allowedHandles: Array(names[..<4]), blockedHandles: Array(names[4..<8]), keywords: Array(names[8..<12]), clef: ClefSettings(avoid: "account_12_x")))
 let rules = Array(try Data(contentsOf: filterStore.fileURL))
 let places = names.map { name -> Range<Int> in
     let quoted = Array("\"\(name)\"".utf8)
     let at = rules.indices.first { rules[$0...].starts(with: quoted) }!
     return at..<at + quoted.count
 }
-var kept = 0
+var kept = 0, withoutOriginal = 0
 for i in 0..<5000 {
     let at = Int.random(in: 0..<rules.count, using: &random)
     var bytes = rules
@@ -71,8 +71,14 @@ for i in 0..<5000 {
     }
     try Data(bytes).write(to: filterStore.fileURL)
     let l = filterStore.load()
-    let survivors = [Set(l.allowedHandles), Set(l.blockedHandles), Set(l.keywords)]
-    if places.indices.allSatisfy({ places[$0].contains(at) || survivors[$0 / 4].contains(names[$0]) }) { kept += 1 }
+    let survivors = [Set(l.allowedHandles), Set(l.blockedHandles), Set(l.keywords), [l.clef.avoid]]
+    if places.indices.allSatisfy({ places[$0].contains(at) || survivors[$0 / 4].contains(names[$0]) }) { kept += 1; continue }
+    let folder = file.deletingLastPathComponent()
+    try filterStore.save(l)
+    let copies = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.contains("original") }
+    if !copies.contains(where: { (try? Data(contentsOf: $0)) == Data(bytes) }) { withoutOriginal += 1 }
+    for copy in copies { try FileManager.default.removeItem(at: copy) }
+    if CommandLine.arguments.count > 1 { print("  ", String(decoding: bytes[max(0, at - 25)..<min(bytes.count, at + 25)], as: UTF8.self).debugDescription) }
 }
-print("damage: \(k + kept)/\(n + 5000) files kept every untouched entry (filters.json \(kept)/5000)")
+print("damage: \(k + kept)/\(n + 5000) files kept every untouched entry (filters.json \(kept)/5000, \(withoutOriginal) of the rest without a copy of the original)")
 exit(k + kept == n + 5000 ? 0 : 1)

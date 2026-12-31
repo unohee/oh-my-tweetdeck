@@ -14,7 +14,7 @@ extension Service {
     /// The page of this service that `typed` names: a path (`/home`, `search?q=a`) or a pasted
     /// address. Always on `origin`, whatever the text holds.
     public func page(for typed: String) -> URL {
-        let (host, rest) = Self.split(typed)
+        let (host, rest, _) = Self.split(typed)
         var path = rest
         if let host, !isOwn(host) {
             path = host == "youtu.be" && self == .youtube ? Self.watchPath(rest) : Self.clean(typed)
@@ -36,9 +36,8 @@ extension Service {
 
     /// The host of a pasted `http(s)` address that is not one of this service's pages.
     public func foreignHost(in typed: String) -> String? {
-        let (host, _) = Self.split(typed)
-        guard let host, Self.clean(typed).drop(while: Self.isLeading).lowercased().hasPrefix("http"),
-              !isOwn(host), !(host == "youtu.be" && self == .youtube) else { return nil }
+        let (host, _, hasScheme) = Self.split(typed)
+        guard let host, hasScheme, !isOwn(host), !(host == "youtu.be" && self == .youtube) else { return nil }
         return host
     }
 
@@ -57,7 +56,7 @@ extension Service {
     /// Host and remainder of an address, with or without `https://`. Paths saved by 0.2.0 start with
     /// a "/" even when an address was pasted. A first path segment without a scheme only counts as
     /// a host when it has a dot.
-    private static func split(_ typed: String) -> (host: String?, rest: String) {
+    private static func split(_ typed: String) -> (host: String?, rest: String, hasScheme: Bool) {
         let text = clean(typed)
         var address = text.drop(while: isLeading)
         var hasScheme = false
@@ -69,8 +68,8 @@ extension Service {
         let end = address.firstIndex { "/?#\\".contains($0) } ?? address.endIndex
         var host = address[..<end].lowercased()
         for port in [":443", ":80"] where host.hasSuffix(port) { host.removeLast(port.count) }
-        guard !host.isEmpty, hasScheme || host.contains(".") else { return (nil, text) }
-        return (host, String(address[end...]))
+        guard !host.isEmpty, hasScheme || host.contains(".") else { return (nil, text, hasScheme) }
+        return (host, String(address[end...]), hasScheme)
     }
 
     /// `youtu.be/<id>?t=10` is `/watch?v=<id>&t=10`.

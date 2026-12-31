@@ -8,4 +8,4 @@ root=${0:A:h:h}
 build=$(mktemp -d)
 cp $root/testing/damage_probe_270101_v1.swift $build/main.swift
 swiftc $build/main.swift $root/Sources/OhMyTweetDeckCore/*.swift -o $build/probe
-exec $build/probe
+exec $build/probe "$@"

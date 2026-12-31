@@ -179,7 +179,16 @@ public struct FilterRuleStore: Sendable {
     }
 
     private static func read(_ data: Data) -> FilterRules {
-        SavedFile.json(data).flatMap { SavedFile.decode(FilterRules.self, from: $0) } ?? FilterRules()
+        let isWhole = (try? JSONSerialization.jsonObject(with: data)) != nil
+        var json = SavedFile.json(data) as? [String: Any] ?? [:]
+        // A misspelled name is still valid JSON, so the lines then only fill in what is missing.
+        json.merge(FilterLines(data).json) { read, line in
+            if let read = read as? [String: Any], let line = line as? [String: Any] {
+                return read.merging(line) { isWhole ? $0 : $1 }
+            }
+            return isWhole ? read : line
+        }
+        return SavedFile.decode(FilterRules.self, from: json) ?? FilterRules()
     }
 }
 

@@ -12,6 +12,17 @@ private func files(_ store: URL) throws -> [String] {
     try FileManager.default.contentsOfDirectory(atPath: store.deletingLastPathComponent().path).sorted()
 }
 
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
 @Suite struct ColumnFileTests {
     let a = "{\"id\":\"11111111-1111-4111-8111-111111111111\",\"service\":\"x\",\"feed\":{\"title\":\"A\",\"path\":\"/a\"},\"width\":400}"
     let b = "{\"id\":\"22222222-2222-4222-8222-222222222222\",\"service\":\"threads\",\"feed\":{\"title\":\"B\",\"path\":\"/b\"},\"width\":400}"
@@ -103,7 +114,7 @@ private func files(_ store: URL) throws -> [String] {
 
     /// Any damage: reading never crashes, and a column outside the damage is still there.
     @Test func randomDamageCostsNoOtherColumn() throws {
-        var random = SystemRandomNumberGenerator()
+        var random = Seeded(state: 19)
         let original = Array("[\(a),\(b),\(c)]".utf8)
         for _ in 0..<3000 {
             var bytes = original
@@ -160,6 +171,30 @@ private func files(_ store: URL) throws -> [String] {
         #expect(rules.blockedHandles == ["a", "b"])
     }
 
+    @Test(arguments: [
+        ("\"blockedHandles\" : [", "\"blockedHan dles\" : ["), ("\"blockedHandles\" : [", "\"blokedHandles : ["),
+        ("\"blockedHandles\" : [", "\"blockedHandles\" : "), ("\"clef\" : {", "\"clef\"@: {"), ("\"clef\" : {", "\"clef : "),
+        ("\"b1\",", "\"b1\",]"), ("\"a2\"\n  ],", "\"a2\"\n  ,"), ("\"handlePatterns\" : [", "\"handlePatterns\" : "),
+    ])
+    func damageStaysOnItsLine(whole: String, damaged: String) throws {
+        let store = try store("")
+        var rules = FilterRules(enabled: false, allowedHandles: ["a1", "a2"], blockedHandles: ["b1", "b2"], keywords: ["keywords", "k: 1"])
+        rules.clef.avoid = "mine: \"this\""
+        try FileManager.default.removeItem(at: store.fileURL)
+        try store.save(rules)
+        let text = String(decoding: try Data(contentsOf: store.fileURL), as: UTF8.self)
+        #expect(text.contains(whole))
+        try Data(text.replacingOccurrences(of: whole, with: damaged).utf8).write(to: store.fileURL)
+        #expect(store.load() == rules)
+        try store.save(rules)
+        #expect(try files(store.fileURL) == ["filters.json", "filters.original-1.json"])
+    }
+
+    @Test func aDamagedOneLineFileMixesNoLists() throws {
+        let rules = try store("{\"allowedHandles\":[\"a\"],\"blockedHandles\":[\"b\"],\"keywords\":[\"k\"").load()
+        #expect(rules.allowedHandles == ["a"] && rules.blockedHandles == ["b"] && rules.keywords == ["k"])
+    }
+
     @Test func anOlderFileLeavesNoCopy() throws {
         let store = try store("{\"blockedHandles\":[\"a\"],\"clef\":{\"avoid\":\"mine\"}}")
         try store.save(store.load())
@@ -199,6 +234,7 @@ private func files(_ store: URL) throws -> [String] {
 
     @Test func anotherSitesAddressIsNamed() {
         #expect(Service.x.foreignHost(in: "https://www.threads.com/@zuck") == "www.threads.com")
+        #expect(Service.instagram.foreignHost(in: "http.x") == nil)
         #expect(Service.x.foreignHost(in: "/search?q=https://example.com") == nil)
         #expect(Service.x.feed(for: "https://x.com/search?q=%23swift").title == "/search?q=#swift")
     }
