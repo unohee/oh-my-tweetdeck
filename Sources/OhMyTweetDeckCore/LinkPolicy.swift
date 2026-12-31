@@ -98,35 +98,71 @@ public enum LinkPolicy {
     }
 }
 
-/// Decides the main-frame navigations of one column, remembering whether the current load was
-/// started by a link: a server redirect of such a load to another site still belongs to the link.
+/// Decides the main-frame navigations of one column, remembering whether the current page comes from
+/// a link: when that page redirects to another site, the redirect still belongs to the link.
 public struct LinkFollower: Sendable {
-    private var isFollowing = false
+    /// How long a page reached by a link may still redirect by script or meta refresh.
+    public static let redirectWindow: TimeInterval = 3
+
+    private enum Origin { case other, link, linkShown(Date), signIn }
+    private var origin = Origin.other
+    private var redirected: LinkPolicy.Destination?
 
     public init() {}
 
     /// Where a navigation goes instead, or nil to let the column load it.
     /// - isClick: WebKit reports it as an activated link.
     /// - page: the address the column shows.
-    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?) -> LinkPolicy.Destination? {
+    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?,
+                                 at now: Date = Date()) -> LinkPolicy.Destination? {
         let destination = LinkPolicy.destination(for: url, from: service)
+        let follows = isFollowing(at: now)
         guard destination == .column(url) else {
+            // WebKit keeps reporting the redirects of a clicked link as clicks.
+            if case .signIn = origin { return nil }
+            if isClick { return destination }
             // Sign-in flows hop through hosts nobody can list, so only a link may leave.
-            return isClick || isFollowing || LinkPolicy.isRedirector(url) ? destination : nil
+            guard follows || LinkPolicy.isRedirector(url) else { return nil }
+            // A page may redirect twice, by script and by meta refresh in case scripts are off.
+            defer { redirected = destination }
+            return follows && redirected == destination ? .ignore : destination
         }
-        if isClick || isFollowing {
-            // WebKit starts no load for a link within the page, so nothing would end the following.
-            let staysOnPage = isClick && url.fragment != nil && Self.withoutFragment(url) == page.map(Self.withoutFragment)
-            isFollowing = !staysOnPage && !LinkPolicy.isSignIn(url)
-        }
+        // WebKit starts no load for a link within the page, so nothing would end the following.
+        let staysOnPage = isClick && url.fragment != nil && Self.withoutFragment(url) == page.map(Self.withoutFragment)
+        origin = !(isClick || follows) || staysOnPage ? .other : LinkPolicy.isSignIn(url) ? .signIn : .link
+        redirected = nil
         return nil
     }
 
     /// The column is about to load a link itself (target=_blank, or an unwrapped redirector).
-    public mutating func willLoadLink() { isFollowing = true }
+    public mutating func willLoadLink() {
+        origin = .link
+        redirected = nil
+    }
 
-    /// The load showed a page, or ended without one.
-    public mutating func loadSettled() { isFollowing = false }
+    public mutating func pageShown(at now: Date = Date()) {
+        switch origin {
+        case .link: origin = .linkShown(now)
+        case .signIn: origin = .other
+        case .other, .linkShown: break
+        }
+    }
+
+    /// The load ended without showing a page.
+    public mutating func loadFailed() {
+        switch origin {
+        case .link, .signIn: origin = .other
+        case .other, .linkShown: break
+        }
+    }
+
+    private func isFollowing(at now: Date) -> Bool {
+        switch origin {
+        case .other, .signIn: false
+        case .link: true
+        case .linkShown(let date): now.timeIntervalSince(date) < Self.redirectWindow
+        }
+    }
 
     private static func withoutFragment(_ url: URL) -> String {
         String(url.absoluteString.prefix { $0 != "#" })

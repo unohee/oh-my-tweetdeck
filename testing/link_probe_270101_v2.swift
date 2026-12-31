@@ -2,7 +2,7 @@
 // Purpose: Click real redirecting links in a WKWebView and count the external pages that load inside the column.
 // Dependencies: WebKit, network, Sources/OhMyTweetDeckCore/{LinkPolicy,Service}.swift; logged out, non-persistent data store
 // Test Status: manual; exits 0 when every link ends where it should
-// Usage: d=$(mktemp -d) && cp testing/link_probe_270101_v2.swift $d/main.swift && swiftc $d/main.swift Sources/OhMyTweetDeckCore/{LinkPolicy,Service}.swift -o $d/p && $d/p
+// Usage: testing/run_probe.sh testing/link_probe_270101_v2.swift
 // Same routing code as WebViewPool, but records instead of opening the browser.
 import AppKit
 import WebKit
@@ -18,6 +18,9 @@ let cases: [(service: Service, link: String, leaves: Bool)] = [
     (.threads, "https://l.threads.com/?u=\(external)", true),
     (.youtube, "https://youtu.be/dQw4w9WgXcQ", false), (.youtube, "https://www.youtube.com/jobs", false),
     (.youtube, "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F", false),
+    (.x, "https://x.com/login", false), (.x, "https://x.com/i/flow/login", false),
+    (.threads, "https://www.threads.com/login", false), (.instagram, "https://www.instagram.com/accounts/login/", false),
+    (.youtube, "https://www.youtube.com/signin", false), (.x, "https://appleid.apple.com/", false),
     (.x, "https://twitter.com/github", false), (.threads, "https://www.threads.net/@github", false),
 ]
 
@@ -44,6 +47,10 @@ let cases: [(service: Service, link: String, leaves: Bool)] = [
             _ = try? await web.evaluateJavaScript("document.getElementById('a').click(); 0")
             for _ in 0..<50 where opened == nil { try? await Task.sleep(for: .milliseconds(100)) }
             total += 1
+            if c.link.contains("login") || c.link.contains("ignin") || c.link.contains("Login") {
+                let fields = try? await web.evaluateJavaScript("document.querySelectorAll('input:not([type=hidden])').length")
+                print("  sign-in \(target) \(c.link): \(web.url?.host ?? "-"), \(fields ?? "?") visible inputs")
+            }
             if (opened != nil) != c.leaves {
                 wrong += 1
                 print("  \(target) \(c.link): browser \(opened?.absoluteString ?? "-"), column \(web.url?.absoluteString.prefix(120) ?? "-")")
@@ -66,7 +73,7 @@ let cases: [(service: Service, link: String, leaves: Bool)] = [
         if let url = a.request.url { open(LinkPolicy.destination(for: url, from: service)) }
         return nil
     }
-    func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.loadSettled() }
+    func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.pageShown() }
     func open(_ destination: LinkPolicy.Destination) {
         switch destination {
         case .column(let url): follower.willLoadLink(); web.load(URLRequest(url: url))

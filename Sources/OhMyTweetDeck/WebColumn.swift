@@ -184,7 +184,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if let id = id(of: webView) { links[id]?.loadSettled() }
+        if let id = id(of: webView) { links[id]?.pageShown() }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -208,7 +208,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         guard let id = id(of: webView) else { return }
         // Offline at launch: a later tick retries, which is how the column recovers.
         lastLoad[id] = Date()
-        if !webView.isLoading { links[id]?.loadSettled() }
+        if !webView.isLoading { links[id]?.loadFailed() }
         status.update(id) { $0.ended(with: error, stillLoading: webView.isLoading) }
     }
 
