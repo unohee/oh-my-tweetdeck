@@ -28,7 +28,11 @@ the original TweetDeck bundle.
 - API tokens live in the macOS Keychain, never in files. They are sent in the
   `Authorization` header, not the URL.
 - One failing service never blocks the others; each target reports its own result, and the
-  draft is kept until every target succeeds.
+  draft is kept until every target succeeds. Pressing Post again sends only to the services that
+  did not get it, even after you edit the text. Click a delivered service to send it there again,
+  or empty the draft to start a new post.
+- When a publish answer is lost, the app asks Threads or Instagram what became of the post. If
+  that is unreadable too, it says the post *may* be out and leaves that service out of the retry.
 
 ## Install
 
