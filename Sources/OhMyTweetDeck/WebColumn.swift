@@ -36,6 +36,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     private var refreshTimer: Timer?
     private var services: [UUID: Service] = [:]
     private var links: [UUID: LinkFollower] = [:]
+    private var recovery: [UUID: ColumnRecovery] = [:]
+    private var lostPages: [UUID: URL] = [:]
     let status = RefreshStatus()
 
     override init() {
@@ -48,7 +50,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             pendingLoads.removeAll()
         }
         refreshTimer = Timer.scheduledTimer(withTimeInterval: AutoRefresh.tick, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.autoRefreshTick() }
+            Task { @MainActor in self?.tick() }
         }
     }
 
@@ -80,24 +82,31 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(for column: Column) -> WKWebView {
         if let view = views[column.id] {
-            if view.url == nil { load(view, id: column.id, url: column.url) }
+            let isRecovering = recovery[column.id]?.hasLostPage ?? false
+            if view.url == nil, !isRecovering { load(view, id: column.id, url: column.url) }
             return view
         }
+        homes[column.id] = column.url
+        services[column.id] = column.service
+        recovery[column.id] = ColumnRecovery()
+        let view = makeView(column.id, service: column.service)
+        load(view, id: column.id, url: column.url)
+        return view
+    }
+
+    private func makeView(_ id: UUID, service: Service) -> WKWebView {
         let config = Self.makeConfiguration()
         config.userContentController.addUserScript(WKUserScript(
             source: AdBlockScript.source(enabled: AdBlock.isEnabled(in: .standard)),
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.adWorld))
-        if column.service == .threads { feedFilter?.install(in: config) }
+        if service == .threads { feedFilter?.install(in: config) }
         let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = deckUserAgent
         view.allowsBackForwardNavigationGestures = true
         view.uiDelegate = self
         view.navigationDelegate = self
-        views[column.id] = view
-        if column.service == .threads { feedFilter?.attach(view, column: column.id) }
-        homes[column.id] = column.url
-        services[column.id] = column.service
-        load(view, id: column.id, url: column.url)
+        views[id] = view
+        if service == .threads { feedFilter?.attach(view, column: id) }
         return view
     }
 
@@ -105,14 +114,53 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func reload(_ column: Column, home: Bool) {
         guard let view = views[column.id] else { return }
-        if home { load(view, id: column.id, url: column.url) } else { refresh(view, id: column.id) }
+        guard home else { return refresh(view, id: column.id) }
+        lostPages.removeValue(forKey: column.id)
+        if recovery[column.id]?.isSilent == true {
+            load(replaceView(column.id) ?? view, id: column.id, url: column.url)
+        } else {
+            load(view, id: column.id, url: column.url)
+        }
     }
 
-    /// Reloads the page a column shows. A first load that failed leaves no URL, and reload()
-    /// would then do nothing, so such a column loads its home page.
+    /// Reloads the page a column shows, or was opening when its web process died: `url` is nil then,
+    /// and the history holds only pages that were shown. A first load that failed leaves no history,
+    /// and reload() would then do nothing, so such a column loads its home page.
     private func refresh(_ view: WKWebView, id: UUID) {
+        if recovery[id]?.isSilent == true { return rebuild(id) }
         links[id] = nil
-        if view.url != nil { view.reload() } else if let home = homes[id] { load(view, id: id, url: home) }
+        let shown = view.backForwardList.currentItem?.url
+        if let lost = lostPages[id], lost != shown {
+            load(view, id: id, url: lost)
+        } else if shown != nil {
+            view.reload()
+        } else if let home = homes[id] {
+            load(view, id: id, url: home)
+        }
+    }
+
+    private func rebuild(_ id: UUID) {
+        guard let old = views[id], let new = replaceView(id) else { return }
+        lostPages[id] = old.url
+        new.interactionState = old.interactionState
+        if new.backForwardList.currentItem == nil { refresh(new, id: id) }
+    }
+
+    /// Swaps in a new web view for a stuck one. Measured 2027-01-01 on macOS 26.5: while a page script
+    /// never returns, reload(), load() and stopLoading() all do nothing, and the page's process exits
+    /// once its view is gone.
+    private func replaceView(_ id: UUID) -> WKWebView? {
+        guard let old = views[id], let service = services[id] else { return nil }
+        old.navigationDelegate = nil
+        old.uiDelegate = nil
+        links[id] = nil
+        recovery[id]?.answered()
+        let new = makeView(id, service: service)
+        if let container = old.superview {
+            container.replaceSubview(old, with: new)
+            WebColumnView.pin(new, to: container)
+        }
+        return new
     }
 
     func discard(_ id: UUID) {
@@ -122,6 +170,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         lastLoad.removeValue(forKey: id)
         services.removeValue(forKey: id)
         links[id] = nil
+        recovery.removeValue(forKey: id)
+        lostPages.removeValue(forKey: id)
         status.remove(id)
     }
 
@@ -142,16 +192,46 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
+    // MARK: Recovery
+
+    private func tick() {
+        guard cookiesReady else { return }
+        for (id, view) in views {
+            recover(id, recovery[id]?.tick(isLoading: view.isLoading) ?? .none)
+            guard let view = views[id], recovery[id]?.asks() == true else { continue }
+            view.evaluateJavaScript("0") { [weak self, weak view] _, _ in
+                Task { @MainActor in
+                    guard let self, let view, self.views[id] === view else { return }
+                    self.recovery[id]?.answered()
+                }
+            }
+        }
+        autoRefresh()
+    }
+
+    private func recover(_ id: UUID, _ step: ColumnRecovery.Step) {
+        guard step != .none, let view = views[id] else { return }
+        refreshLog.notice("recover \(String(describing: step), privacy: .public) \(self.homes[id]?.absoluteString ?? "-", privacy: .public)")
+        switch step {
+        case .none: break
+        case .reload: refresh(view, id: id)
+        case .rebuild: rebuild(id)
+        case .loadIsOverdue:
+            lastLoad[id] = Date()
+            status.update(id) { $0.finished(at: Date()) }
+        }
+    }
+
     // MARK: Auto-refresh
 
-    private func autoRefreshTick() {
+    private func autoRefresh() {
         let interval = AutoRefresh.interval(in: .standard)
-        guard interval > 0, cookiesReady else { return }
+        guard interval > 0 else { return }
         let now = Date()
         for (id, view) in views {
             // Never loaded yet (or still waiting for cookies): nothing to refresh.
-            guard let home = homes[id], let last = lastLoad[id] else { continue }
-            let first = AutoRefresh.decide(interval: interval, lastLoad: last, now: now, isLoading: view.isLoading,
+            guard let home = homes[id], let last = lastLoad[id], recovery[id]?.hasLostPage != true else { continue }
+            let first = AutoRefresh.decide(interval: interval, lastLoad: last, now: now, isLoading: isLoading(view, id: id),
                                            current: view.url, home: home, page: nil)
             guard first == .unknownPage else {
                 refreshLog.debug("skip \(String(describing: first), privacy: .public) \(home.absoluteString, privacy: .public) at \(view.url?.absoluteString ?? "-", privacy: .public)")
@@ -162,7 +242,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
                     guard let self, let view, self.views[id] === view else { return }
                     let decision = AutoRefresh.decide(
                         interval: AutoRefresh.interval(in: .standard), lastLoad: self.lastLoad[id], now: Date(),
-                        isLoading: view.isLoading, current: view.url, home: home,
+                        isLoading: self.isLoading(view, id: id), current: view.url, home: home,
                         page: AutoRefresh.PageState.decode(result as? String))
                     if decision == .refresh {
                         refreshLog.notice("refresh \(home.absoluteString, privacy: .public)")
@@ -175,16 +255,25 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
+    private func isLoading(_ view: WKWebView, id: UUID) -> Bool {
+        view.isLoading && recovery[id]?.isLoadOverdue != true
+    }
+
     private func id(of webView: WKWebView) -> UUID? {
         views.first { $0.value === webView }?.key
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if let id = id(of: webView) { status.update(id) { $0.started() } }
+        guard let id = id(of: webView) else { return }
+        recovery[id]?.loadStarted()
+        status.update(id) { $0.started() }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if let id = id(of: webView) { links[id, default: LinkFollower()].settled(on: webView.url) }
+        guard let id = id(of: webView) else { return }
+        recovery[id]?.pageShown()
+        lostPages.removeValue(forKey: id)
+        links[id, default: LinkFollower()].settled(on: webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -214,7 +303,12 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // The page is gone and no didFinish/didFail follows: do not leave the spinner running.
-        if let id = id(of: webView) { status.update(id) { $0.isLoading = false; $0.failed = true } }
+        guard let id = id(of: webView) else { return }
+        status.update(id) { $0.isLoading = false; $0.failed = true }
+        lostPages[id] = webView.url ?? lostPages[id]
+        let step = recovery[id]?.processDied() ?? .none
+        // WebKit clears the page from the view only after this call.
+        Task { @MainActor in self.recover(id, step) }
     }
 
     // target=_blank and window.open: keep the deck's own pages in the column (login popups,
@@ -268,8 +362,12 @@ struct WebColumnView: NSViewRepresentable {
         container.subviews.forEach { $0.removeFromSuperview() }
         let web = pool.webView(for: column)
         web.removeFromSuperview()
-        web.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(web)
+        Self.pin(web, to: container)
+    }
+
+    static func pin(_ web: WKWebView, to container: NSView) {
+        web.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             web.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: container.trailingAnchor),
