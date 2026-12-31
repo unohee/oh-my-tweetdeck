@@ -121,7 +121,7 @@ public enum AutoRefresh {
         .flatMap(e => { const r = inside(e); return r ? [e, ...elements(r)] : [e]; });
       const holdsDraft = e => {
         if (e.tagName !== 'TEXTAREA' && !(e.isContentEditable && e.hasAttribute('contenteditable'))) return false;
-        if (e.readOnly || e.disabled || e.getClientRects().length === 0) return false;
+        if (e.readOnly || e.disabled) return false;
         return ((e.tagName === 'TEXTAREA' ? e.value : e.innerText) || '').trim().length > 0;
       };
       const draft = elements(document).find(holdsDraft);

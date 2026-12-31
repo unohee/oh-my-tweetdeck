@@ -25,7 +25,9 @@ let cases: [(name: String, html: String, setup: String, draft: Bool)] = [
     ("prefilled textarea", "<textarea>old bio</textarea>", "", true),
     ("read-only textarea", "<textarea id=t readonly></textarea>", "document.getElementById('t').value = 'link to copy'", false),
     ("disabled textarea", "<textarea id=t disabled></textarea>", "document.getElementById('t').value = 'x'", false),
-    ("hidden token textarea", "<textarea id=t style='display:none'></textarea>", "document.getElementById('t').value = 'token'", false),
+    // A collapsed composer may still hold text. No idle page had a filled hidden editor (idle_probe_270101_v1).
+    ("hidden editor", "<div style='display:none'><div contenteditable='true'>reply</div></div>", "", true),
+    ("hidden textarea", "<textarea id=t style='display:none'></textarea>", "document.getElementById('t').value = 'reply'", true),
     ("search field", "<input type=search id=s>", "document.getElementById('s').value = 'query'", false),
     ("editor in shadow root", "<div id=h></div>", shadow + "r.innerHTML = \"<div contenteditable='true'>reply</div>\"", true),
     ("empty editor in shadow root", "<div id=h></div>", shadow + "r.innerHTML = \"<div contenteditable='true'></div>\"", false),
