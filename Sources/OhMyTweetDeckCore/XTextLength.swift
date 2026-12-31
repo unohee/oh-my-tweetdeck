@@ -46,23 +46,19 @@ enum XTextLength {
     }
 }
 
-/// Finds the links of a post the way twitter-text's `extractUrl` pattern does, including what it
-/// makes of odd input. Offsets are UTF-16 units.
 private struct XURLScanner {
     private let text: [UInt16]
-    /// For each position, where the longest domain that starts there ends.
-    private let domainEnds: [Int?]
+    private let domainEndByStart: [Int?]
 
     init(_ text: [UInt16]) {
         self.text = text
-        domainEnds = text.contains(Unit.dot) ? Self.domainEnds(in: text[...]) : []
+        domainEndByStart = text.contains(Unit.dot) ? Self.domainEnds(in: text[...]) : []
     }
 
-    /// Start and length of every link. Lengths follow twitter-text, which counts a link without a
-    /// scheme from its last ASCII-only domain.
-    func urls() -> [(Int, Int)] {
-        guard !domainEnds.isEmpty else { return [] }
-        var found: [(Int, Int)] = []
+    /// twitter-text counts a link without a scheme from its last ASCII-only domain.
+    func urls() -> [(start: Int, length: Int)] {
+        guard !domainEndByStart.isEmpty else { return [] }
+        var found: [(start: Int, length: Int)] = []
         var next = 0
         while next < text.count {
             guard let match = match(from: next) else { break }
@@ -91,7 +87,7 @@ private struct XURLScanner {
     private func match(at start: Int) -> Match? {
         guard start < text.count else { return nil }
         let scheme = schemeLength(at: start)
-        guard start + scheme < text.count, let domainEnd = domainEnds[start + scheme] else { return nil }
+        guard start + scheme < text.count, let domainEnd = domainEndByStart[start + scheme] else { return nil }
         var end = domainEnd
         if unit(end) == Unit.colon {
             let port = text[(end + 1)...].prefix { Unit.digits.contains($0) }.count
@@ -125,10 +121,6 @@ private struct XURLScanner {
         return found
     }
 
-    // MARK: Domains
-
-    /// Filled from the back, because a domain is a label, a dot, and either another domain or a
-    /// top-level domain.
     private static func domainEnds(in text: ArraySlice<UInt16>, asciiOnly: Bool = false) -> [Int?] {
         let first = text.startIndex
         var ends = [Int?](repeating: nil, count: text.count)
@@ -173,8 +165,6 @@ private struct XURLScanner {
             (1...63).contains(Punycode.length($0))
         }
     }
-
-    // MARK: Scheme, path and query
 
     private func schemeLength(at start: Int) -> Int {
         [Unit.https, Unit.http].first { scheme in
@@ -258,7 +248,6 @@ private extension UInt16 {
     init(ascii: Unicode.Scalar) { self = UInt16(UInt8(ascii: ascii)) }
 }
 
-/// The character classes of twitter-text's patterns.
 private struct UnitClass {
     static let preceding = UnitClass(TwitterTextTables.preceding), domain = UnitClass(TwitterTextTables.domain)
     static let asciiDomain = UnitClass(TwitterTextTables.asciiDomain)
@@ -314,8 +303,8 @@ private enum Punycode {
     private static func encodedLength(_ part: ArraySlice<UInt16>) -> Int {
         guard part.contains(where: { !(0x20...0x7E).contains($0) }) else { return part.count }
         let points = codePoints(part)
-        // Every code point takes at least one character, so the exact length no longer matters.
-        guard points.count < 64 else { return points.count + 4 }
+        let shortestPossible = 4 + points.count
+        guard shortestPossible <= 63 else { return shortestPossible }
         let basic = points.filter { $0 < 0x80 }.count
         var length = 4 + basic + (basic > 0 ? 1 : 0)
         var n = 0x80, delta = 0, bias = 72, handled = basic
@@ -358,7 +347,6 @@ private enum Punycode {
         return k + 36 * delta / (delta + 38)
     }
 
-    /// Lone surrogates stay as they are: a link may start in the middle of an emoji.
     private static func codePoints(_ units: ArraySlice<UInt16>) -> [Int] {
         var points: [Int] = []
         var i = units.startIndex
