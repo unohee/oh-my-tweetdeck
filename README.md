@@ -183,6 +183,7 @@ Sources/OhMyTweetDeckCore/   UI-free logic, unit-tested
   PostDraft.swift            draft + per-service validation
   HTTP.swift                 transport seam + Graph API client
   Publishers.swift           Threads / Instagram publishers, X web intent, CrossPoster
+  XPostTracker.swift         what became of a post made in x.com's composer
   Credentials.swift          Keychain credential store
 Sources/OhMyTweetDeck/       SwiftUI + WKWebView app
 Tests/OhMyTweetDeckCoreTests/
@@ -195,7 +196,11 @@ scripts/release.sh           publishes the GitHub Release for the Info.plist ver
 
 - X posting drives x.com's page. The send-button selectors (`data-testid="tweetButton"`)
   come from x.com's DOM and can change. If the button is not found, the sheet asks you to
-  press Post yourself, and "Mark as posted" records the result. An
+  press Post yourself, and "Mark as posted" records the result. The app presses Post only when the
+  composer holds exactly your draft. X never says that a post went out, so the sheet reports
+  *posted* when the draft leaves the composer after a press of Post, *failed* when it is still there,
+  and *may have been posted* when the page does not show which, for example because you closed
+  x.com's composer yourself. An
   attached image file is put into x.com's composer; an image given only as a URL is not.
 - Instagram and Threads fetch images from a public URL. To attach a file for them, set up your own
   S3-compatible storage in Accounts; the app uploads the file there as a JPEG.

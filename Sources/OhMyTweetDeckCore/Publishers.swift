@@ -209,32 +209,75 @@ public enum XWebIntent {
         "[data-testid=\"tweetButtonInline\"]",
     ]
 
-    /// JS returning "ready" when the send button exists and is enabled, "disabled" when it
-    /// exists but is disabled, "missing" otherwise.
-    public static var probeScript: String {
+    /// JS that looks at the composer once; decodes as `XPostTracker.Composer`.
+    public static func composerScript(text: String) -> String {
+        "(() => { \(composerHelpers(text: text)) return JSON.stringify(look()); })()"
+    }
+
+    /// JS that presses Post, once, if the composer holds exactly `text` and nobody pressed it yet.
+    /// Returns whether it did. Runs in the world of `actsScript`.
+    public static func pressScript(text: String) -> String {
         """
         (() => {
-          const sels = \(jsArrayLiteral(sendButtonSelectors));
-          for (const s of sels) {
-            const b = document.querySelector(s);
-            if (b) return (b.disabled || b.getAttribute('aria-disabled') === 'true') ? 'disabled' : 'ready';
-          }
-          return 'missing';
+          \(composerHelpers(text: text))
+          const page = look();
+          if (window.__omtPressed || page.button !== 'ready' || !page.isDraft) return false;
+          window.__omtPressed = true;
+          button().click();
+          return true;
         })()
         """
     }
 
-    /// JS that clicks the send button. Returns true when a button was clicked.
-    public static var clickScript: String {
+    /// Name of the message handler `actsScript` reports to.
+    public static let actsHandler = "omtPost"
+
+    /// Content script that reports what the person does in the page as an `XPostTracker.Act`.
+    public static var actsScript: String {
         """
         (() => {
-          const sels = \(jsArrayLiteral(sendButtonSelectors));
-          for (const s of sels) {
-            const b = document.querySelector(s);
-            if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { b.click(); return true; }
-          }
-          return false;
+          const sels = \(jsArrayLiteral(sendButtonSelectors)).join(',');
+          const tell = act => window.webkit.messageHandlers.\(actsHandler).postMessage(act);
+          const button = e => e.target && e.target.closest && e.target.closest(sels);
+          const pressed = () => { window.__omtPressed = true; tell('post'); };
+          const on = (type, act) => window.addEventListener(type, e => { if (e.isTrusted) act(e); }, true);
+          on('pointerdown', e => { if (!button(e)) tell('other'); });
+          on('click', e => {
+            const b = button(e);
+            if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') pressed();
+          });
+          on('keydown', e => {
+            if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || button(e)) return;
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) pressed(); else tell('other');
+          });
         })()
+        """
+    }
+
+    private static func composerHelpers(text: String) -> String {
+        """
+        const sels = \(jsArrayLiteral(sendButtonSelectors));
+        const button = () => { for (const s of sels) { const b = document.querySelector(s); if (b) return b; } return null; };
+        const draft = \(jsArrayLiteral([text]))[0];
+        const solid = s => (s || '').normalize('NFC').replace(/\\s+/g, '');
+        const letters = s => solid(s).replace(/[^\\p{L}\\p{N}]/gu, '');
+        const key = letters(draft) ? letters : solid;
+        const wanted = key(draft);
+        const look = () => {
+          const named = [...document.querySelectorAll('[data-testid^="tweetTextarea_"], [role="textbox"]')];
+          const editable = named.filter(e => e.isContentEditable);
+          const editors = editable.length ? editable : named;
+          const texts = editors.map(e => key(e.innerText));
+          const typed = editable.some(e => e.closest('[data-testid^="tweetTextarea_"]') && solid(e.innerText));
+          const media = !!document.querySelector('[data-testid="attachments"] :is(img, [style*="background-image"])');
+          const b = button();
+          return {
+            button: !b ? 'missing' : b.disabled || b.getAttribute('aria-disabled') === 'true' ? 'disabled' : 'ready',
+            isDraft: wanted ? texts.includes(wanted) : media && !typed,
+            hasDraft: wanted ? texts.some(t => t.includes(wanted.slice(0, 40))) : media,
+            hasContent: typed || media,
+          };
+        };
         """
     }
 
@@ -273,22 +316,6 @@ public enum XWebIntent {
           const box = document.querySelector('[data-testid="attachments"]');
           if (!box || !box.querySelector('img, [style*="background-image"]')) return false;
           return !box.querySelector('[role="progressbar"]');
-        })()
-        """
-    }
-
-    /// JS returning true while any X compose editor still holds (the start of) `text`.
-    /// After pressing Post, the draft leaving every editor is the completion signal; the URL
-    /// alone is not, because logged-in pages such as /home carry their own inline composer.
-    public static func draftPresentScript(text: String) -> String {
-        let needle = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40))
-        return """
-        (() => {
-          const needle = \(jsArrayLiteral([needle]))[0];
-          const norm = s => (s || '').split(/\\s+/).filter(Boolean).join(' ');
-          const eds = document.querySelectorAll('[data-testid^="tweetTextarea_"], [role="textbox"]');
-          for (const e of eds) { if (norm(e.innerText).includes(needle)) return true; }
-          return false;
         })()
         """
     }
