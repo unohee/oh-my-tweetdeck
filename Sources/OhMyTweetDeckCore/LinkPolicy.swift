@@ -33,14 +33,12 @@ public enum LinkPolicy {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let raw = (targetParameters(url) ?? []).lazy
             .compactMap { name in items.first { $0.name == name }?.value }.first
-        // No readable target: let the browser follow the redirect itself.
         guard let raw, let target = URL(string: raw), target.scheme != nil else { return .browser(url) }
         guard isWeb(target) else { return .ignore }
         if isRedirector(target) { return redirectDestination(target, from: service) }
         return matches(target, hosts(of: service)) ? .column(target) : .browser(target)
     }
 
-    /// Query parameters that hold the real address, or nil when `url` is not a redirector.
     private static func targetParameters(_ url: URL) -> [String]? {
         guard isWeb(url), let host = url.host?.lowercased() else { return nil }
         switch host {
@@ -66,7 +64,6 @@ public enum LinkPolicy {
 
     private static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased()) }
 
-    /// Pages choose these URLs, so only schemes that cannot drive another app are handed out.
     private static func isOpenable(_ url: URL) -> Bool { isWeb(url) || url.scheme?.lowercased() == "mailto" }
 
     private static func matches(_ url: URL, _ hosts: [String]) -> Bool {

@@ -11,7 +11,6 @@ private let refreshLog = Logger(subsystem: bundleID, category: "auto-refresh")
 let deckUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"
 
-/// Per-column load state for the column headers.
 @MainActor
 final class RefreshStatus: ObservableObject {
     @Published private(set) var columns: [UUID: LoadState] = [:]
@@ -122,9 +121,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         status.remove(id)
     }
 
-    /// Reloads every column now, except those holding unsent text (their header says so).
     func reloadAll() {
-        guard cookiesReady else { return }  // the first loads are still queued
+        guard cookiesReady else { return }
         for (id, view) in views {
             guard view.url != nil else { refresh(view, id: id); continue }
             view.evaluateJavaScript(AutoRefresh.probeScript) { [weak self, weak view] result, _ in
@@ -209,8 +207,6 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         // The page is gone and no didFinish/didFail follows: do not leave the spinner running.
         if let id = id(of: webView) { status.update(id) { $0.isLoading = false; $0.failed = true } }
     }
-
-    // MARK: Links
 
     // target=_blank and window.open: keep the deck's own pages in the column (login popups,
     // permalinks); send everything else to the default browser.

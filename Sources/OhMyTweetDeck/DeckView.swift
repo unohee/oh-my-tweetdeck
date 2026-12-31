@@ -192,8 +192,6 @@ struct CustomColumnSheet: View {
     }
 }
 
-/// A column's reload button. It also shows a running load, a failed one, and a column that
-/// "Refresh all" skipped to keep unsent text.
 struct RefreshButton: View {
     @ObservedObject var status: RefreshStatus
     let column: UUID
@@ -201,7 +199,6 @@ struct RefreshButton: View {
 
     var body: some View {
         let state = status.columns[column] ?? LoadState()
-        // Still a button while loading, so a stuck page can be reloaded.
         Button(action: action) {
             if state.isLoading {
                 ProgressView().controlSize(.mini)
