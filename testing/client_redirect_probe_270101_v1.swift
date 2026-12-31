@@ -27,7 +27,10 @@ let pages: [(name: String, html: String)] = [
 @MainActor final class Runner: NSObject, WKNavigationDelegate {
     var web = WKWebView()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-    var service = Service.x, follower = LinkFollower(), opened = 0
+    let service: Service
+    var follower = LinkFollower(), opened = 0
+    var right = 0, total = 0, back = 0, away = 0
+    init(_ service: Service) { self.service = service }
     func newColumn() {
         web.navigationDelegate = nil
         web.stopLoading()
@@ -39,9 +42,8 @@ let pages: [(name: String, html: String)] = [
         window.orderBack(nil)
     }
     func run() async {
-        var right = 0, total = 0, back = 0, away = 0
-        for page in pages { for next in Service.allCases {
-            service = next; opened = 0; follower = LinkFollower()
+        for page in pages {
+            opened = 0; follower = LinkFollower()
             newColumn()
             web.loadSimulatedRequest(URLRequest(url: service.origin.appending(path: "feed")), responseHTML: "feed")
             try? await Task.sleep(for: .seconds(0.5))
@@ -55,10 +57,8 @@ let pages: [(name: String, html: String)] = [
             try? await Task.sleep(for: .seconds(page.name.hasSuffix("15") ? 20 : page.name.contains("5") ? 8 : 2.5))
             if isButton { click(); try? await Task.sleep(for: .seconds(2.5)) }
             total += 1
-            if opened == (signIn ? 0 : 1), (web.url?.host == "example.com") == signIn { right += 1 } else { print("  \(next) \(page.name): opened \(opened) times, column \(web.url?.absoluteString ?? "-")") }
-        } }
-        print("client redirects: \(right)/\(total) ended in the right place, \(back)/\(away) brought the column back to its feed")
-        exit(right == total ? 0 : 1)
+            if opened == (signIn ? 0 : 1), (web.url?.host == "example.com") == signIn { right += 1 } else { print("  \(service) \(page.name): opened \(opened) times, column \(web.url?.absoluteString ?? "-")") }
+        }
     }
     func click() {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -79,12 +79,17 @@ let pages: [(name: String, html: String)] = [
     func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.settled(on: webView.url) }
 }
 setvbuf(stdout, nil, _IONBF, 0)
-var keep: Runner?  // delegates are weak
+var keep: [Runner] = []  // delegates are weak
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 MainActor.assumeIsolated {
-    let runner = Runner()
-    keep = runner
-    Task { await runner.run() }
+    keep = Service.allCases.map(Runner.init)
+    let runs = keep.map { runner in Task { await runner.run() } }
+    Task {
+        for run in runs { await run.value }
+        let sum = { (value: KeyPath<Runner, Int>) in keep.map { $0[keyPath: value] }.reduce(0, +) }
+        print("client redirects: \(sum(\.right))/\(sum(\.total)) ended in the right place, \(sum(\.back))/\(sum(\.away)) brought the column back to its feed")
+        exit(sum(\.right) == sum(\.total) ? 0 : 1)
+    }
 }
 app.run()

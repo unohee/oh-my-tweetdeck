@@ -2,7 +2,7 @@
 // Purpose: Press "continue with another provider" on the live sign-in pages and count the hops that would leave the column.
 // Dependencies: WebKit, network, the sources run_probe.sh adds; logged out, non-persistent data store
 // Test Status: manual; nothing is typed or sent, so hops after the credentials are not covered
-// Usage: testing/run_probe.sh testing/sign_in_probe_270101_v1.swift
+// Usage: testing/run_probe.sh testing/sign_in_probe_270101_v1.swift [part of a page address ...]
 import AppKit
 import WebKit
 
@@ -11,8 +11,8 @@ let pages: [(service: Service, address: String)] = [
     (.threads, "https://www.threads.com/login"), (.threads, "https://www.threads.com/"),
     (.instagram, "https://www.instagram.com/accounts/login/"), (.instagram, "https://www.instagram.com/accounts/emailsignup/"),
     (.youtube, "https://www.youtube.com/signin"), (.youtube, "https://www.youtube.com/"),
-    (.threads, "https://www.facebook.com/login.php"),
-]
+    (.threads, "https://www.facebook.com/login.php"), (.instagram, "https://www.facebook.com/login.php"),
+].filter { page in CommandLine.arguments.count < 2 || CommandLine.arguments.dropFirst().contains(where: page.address.contains) }
 // Buttons, links and the providers' own button frames that name a provider or signing in.
 let helpers = """
 const all = () => document.querySelectorAll('button, a, [role=button], [role=link], iframe');
@@ -34,7 +34,7 @@ let findPlace = helpers + "return [...all()].filter(e => name(e) === label).map(
     var web = WKWebView()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
     var service = Service.x, follower = LinkFollower(), recording = false
-    var hops: [String] = [], left = false
+    var hops: [String] = [], left = false, isWrappedLink = false
 
     func open(_ address: String) async {
         web.navigationDelegate = nil
@@ -51,17 +51,18 @@ let findPlace = helpers + "return [...all()].filter(e => name(e) === label).map(
         recording = false
         hops = []
         left = false
+        isWrappedLink = false
         web.load(URLRequest(url: URL(string: address)!))
         try? await Task.sleep(for: .seconds(6))
     }
 
     func run() async {
-        var wrong = 0, total = 0, silent = 0
+        var wrong = 0, total = 0, silent = 0, wrapped = 0
         for page in pages {
             service = page.service
             await open(page.address)
             let labels = (try? await web.callAsyncJavaScript(findButtons, contentWorld: .defaultClient)) as? [String] ?? []
-            print("\(page.address) (shows \(web.url?.host ?? "-")): \(labels.count) buttons")
+            print("\(page.service) \(page.address) (shows \(web.url?.host ?? "-")): \(labels.count) buttons")
             for label in labels {
                 await open(page.address)
                 let place = try? await web.callAsyncJavaScript(findPlace, arguments: ["label": label], contentWorld: .defaultClient)
@@ -75,12 +76,17 @@ let findPlace = helpers + "return [...all()].filter(e => name(e) === label).map(
                     print("  no hop  \(label)")
                     continue
                 }
+                if isWrappedLink {
+                    wrapped += 1
+                    print("  wrapped \(label): \(hops.joined(separator: " -> "))")
+                    continue
+                }
                 total += 1
                 if left { wrong += 1 }
                 print("  \(left ? "LEFT  " : "column")  \(label): \(hops.joined(separator: " -> "))")
             }
         }
-        print("sign-in: \(wrong) of \(total) buttons left the column, \(silent) buttons opened no page")
+        print("sign-in: \(wrong) of \(total) sign-in controls left the column (\(wrapped) wrapped outside links and \(silent) controls that opened no page not counted)")
         exit(wrong == 0 ? 0 : 1)
     }
 
@@ -95,7 +101,8 @@ let findPlace = helpers + "return [...all()].filter(e => name(e) === label).map(
 
     func note(_ url: URL, _ destination: LinkPolicy.Destination?, _ kind: String) {
         guard recording else { return }
-        hops.append("\(kind) \(url.host ?? url.absoluteString)\(url.path.prefix(30))")
+        if hops.isEmpty { isWrappedLink = kind == "link" && LinkPolicy.isRedirector(url) }
+        hops.append("\(kind) \(url.host ?? url.absoluteString)\(url.path.prefix(30))" + (LinkPolicy.isRedirector(url) ? " [\(url.absoluteString.prefix(160))]" : ""))
         switch destination {
         case .browser, .ignore:
             left = true

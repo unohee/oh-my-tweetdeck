@@ -4,7 +4,7 @@
 // Test Status: exits 0 when every check passes
 // Usage: d=$(mktemp -d) && swiftc testing/manual_refresh_test_270101_v1.swift -o $d/t && $d/t build/OhMyTweetDeck.app
 // Runs a copy with its own bundle id, so the installed app's logins, layout and keychain are never read.
-// The columns load pages from localhost only. The copy takes the keyboard focus for about 80 seconds,
+// Columns always load their own service, so a library put into the copy sends those loads to localhost. The copy takes the keyboard focus for about 80 seconds,
 // and macOS may ask whether it may use the local network; the test passes without an answer.
 import AppKit
 import ApplicationServices
@@ -69,15 +69,32 @@ info["NSAppTransportSecurity"] = ["NSAllowsLocalNetworking": true]
 info.removeObject(forKey: "SUFeedURL")
 try info.write(to: plist)
 precondition(run("/usr/bin/codesign", ["--force", "--sign", "-", copy.path]) == 0)
+let hookSource = work.appending(path: "hook.m"), hook = work.appending(path: "hook.dylib")
+try """
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
+static id (*original)(id, SEL, NSURLRequest *);
+static id toLocalhost(id web, SEL name, NSURLRequest *request) {
+    NSString *address = [@"http://localhost:\(listener.port!.rawValue)" stringByAppendingString:request.URL.path];
+    return original(web, name, [NSURLRequest requestWithURL:[NSURL URLWithString:address]]);
+}
+__attribute__((constructor)) static void install(void) {
+    Method load = class_getInstanceMethod(WKWebView.class, @selector(loadRequest:));
+    original = (void *)method_setImplementation(load, (IMP)toLocalhost);
+}
+""".write(to: hookSource, atomically: true, encoding: .utf8)
+precondition(run("/usr/bin/clang", ["-dynamiclib", "-fobjc-arc", "-framework", "WebKit", "-framework", "Foundation",
+                                   hookSource.path, "-o", hook.path]) == 0)
 let columns = names.map { name in
     ["id": UUID().uuidString, "service": "x", "width": 380,
-     "feed": ["title": name, "path": "http://localhost:\(listener.port!.rawValue)/\(name)"]] as [String: Any]
+     "feed": ["title": name, "path": "/\(name)"]] as [String: Any]
 }
 try JSONSerialization.data(withJSONObject: columns).write(to: support.appending(path: "columns.json"))
 run("/usr/bin/defaults", ["write", testID, "autoRefreshSeconds", "-int", "0"])
 
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.createsNewApplicationInstance = true
+configuration.environment = ["DYLD_INSERT_LIBRARIES": hook.path]
 var launched: NSRunningApplication?
 NSWorkspace.shared.openApplication(at: copy, configuration: configuration) { running, _ in
     DispatchQueue.main.async { launched = running }
