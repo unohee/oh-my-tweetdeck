@@ -27,13 +27,39 @@ public enum LinkPolicy {
     /// site's own domain, so a host check alone would load the external page inside the column.
     /// Threads and YouTube measured 2026-12-30: Threads links to l.threads.com/?u=…, YouTube opens
     /// /redirect?…&q=… with window.open (so the navigation is not of the "link" type).
-    public static func isRedirector(_ url: URL) -> Bool { targetParameters(url) != nil }
+    public static func isRedirector(_ url: URL) -> Bool { targetParameters(url) != nil || unlistedTarget(url) != nil }
+
+    private static let redirectorNames: Set<String> = [
+        "redirect", "redirect.php", "redir", "url", "l.php", "linkshim", "warn", "out", "away",
+    ]
+    private static let signInHostPrefixes = ["accounts.", "accountscenter.", "appleid.", "auth.", "login."]
+
+    static func isSignIn(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return signInHostPrefixes.contains(where: host.hasPrefix)
+    }
+
+    /// The outside address carried by a page of a deck site that is named like a redirector, such as
+    /// www.facebook.com/l.php?u=… or music.youtube.com/redirect?q=… (both seen live 2027-01-01).
+    private static func unlistedTarget(_ url: URL) -> URL? {
+        guard isWeb(url), matches(url, deckHosts), let host = url.host?.lowercased(),
+              !isSignIn(url),
+              redirectorNames.contains(url.lastPathComponent.lowercased()) || host.hasPrefix("l.") || host.hasPrefix("lm.")
+        else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let addresses = items.compactMap { item in
+            item.value.flatMap(URL.init(string:)).flatMap { isWeb($0) && $0.host != nil ? (name: item.name, url: $0) : nil }
+        }
+        // Another parameter may carry an address too (a referrer), so the usual names go first.
+        let target = (addresses.first { ["u", "url", "q"].contains($0.name) } ?? addresses.first)?.url
+        return target.flatMap { !matches($0, deckHosts) || isRedirector($0) ? $0 : nil }
+    }
 
     private static func redirectDestination(_ url: URL, from service: Service) -> Destination {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let raw = (targetParameters(url) ?? []).lazy
-            .compactMap { name in items.first { $0.name == name }?.value }.first
-        guard let raw, let target = URL(string: raw), target.scheme != nil else { return .browser(url) }
+        let listed = (targetParameters(url) ?? []).lazy
+            .compactMap { name in items.first { $0.name == name }?.value }.first.flatMap(URL.init(string:))
+        guard let target = listed ?? unlistedTarget(url), target.scheme != nil else { return .browser(url) }
         guard isWeb(target) else { return .ignore }
         if isRedirector(target) { return redirectDestination(target, from: service) }
         return matches(target, hosts(of: service)) ? .column(target) : .browser(target)
@@ -69,5 +95,40 @@ public enum LinkPolicy {
     private static func matches(_ url: URL, _ hosts: [String]) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
         return hosts.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+}
+
+/// Decides the main-frame navigations of one column, remembering whether the current load was
+/// started by a link: a server redirect of such a load to another site still belongs to the link.
+public struct LinkFollower: Sendable {
+    private var isFollowing = false
+
+    public init() {}
+
+    /// Where a navigation goes instead, or nil to let the column load it.
+    /// - isClick: WebKit reports it as an activated link.
+    /// - page: the address the column shows.
+    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?) -> LinkPolicy.Destination? {
+        let destination = LinkPolicy.destination(for: url, from: service)
+        guard destination == .column(url) else {
+            // Sign-in flows hop through hosts nobody can list, so only a link may leave.
+            return isClick || isFollowing || LinkPolicy.isRedirector(url) ? destination : nil
+        }
+        if isClick || isFollowing {
+            // WebKit starts no load for a link within the page, so nothing would end the following.
+            let staysOnPage = isClick && url.fragment != nil && Self.withoutFragment(url) == page.map(Self.withoutFragment)
+            isFollowing = !staysOnPage && !LinkPolicy.isSignIn(url)
+        }
+        return nil
+    }
+
+    /// The column is about to load a link itself (target=_blank, or an unwrapped redirector).
+    public mutating func willLoadLink() { isFollowing = true }
+
+    /// The load showed a page, or ended without one.
+    public mutating func loadSettled() { isFollowing = false }
+
+    private static func withoutFragment(_ url: URL) -> String {
+        String(url.absoluteString.prefix { $0 != "#" })
     }
 }

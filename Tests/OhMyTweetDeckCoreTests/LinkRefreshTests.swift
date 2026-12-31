@@ -138,3 +138,83 @@ import Testing
         #expect(LinkPolicy.destination(for: url, from: .threads) == .browser(URL(string: "https://l.instagram.com/?e=1")!))
     }
 }
+
+/// Redirectors nobody listed, and the pages that only look like one.
+@Suite struct UnlistedRedirectTests {
+    static let outside = "https%3A%2F%2Fexample.com%2Fa"
+
+    @Test(arguments: [
+        "https://music.youtube.com/redirect?event=x&q=", "https://www.facebook.com/l.php?h=1&u=", "https://m.facebook.com/flx/warn/?u=",
+        "https://www.threads.com/linkshim/?u=", "https://x.com/i/redirect?url=", "https://l.meta.com/?u=", "https://news.google.com/url?x=1&target=",
+    ])
+    func anOutsideAddressLeaves(wrapper: String) {
+        let url = URL(string: wrapper + Self.outside)!
+        for service in Service.allCases {
+            #expect(LinkPolicy.destination(for: url, from: service) == .browser(URL(string: "https://example.com/a")!))
+            #expect(reroute(url, from: service, isClick: false) != nil)
+        }
+    }
+
+    @Test(arguments: [
+        "https://accounts.google.com/ServiceLogin?continue=", "https://accounts.google.com/signin/redirect?continue=",
+        "https://www.instagram.com/oauth/authorize?redirect_uri=", "https://www.facebook.com/login.php?next=",
+        "https://www.facebook.com/v18.0/dialog/oauth?redirect_uri=", "https://appleid.apple.com/auth/authorize?redirect_uri=",
+        "https://x.com/intent/post?url=", "https://x.com/search?q=", "https://www.youtube.com/results?search_query=",
+        "https://www.threads.com/intent/post?url=",
+    ])
+    func signInShareAndSearchPagesStay(page: String) {
+        let url = URL(string: page + Self.outside)!
+        for service in Service.allCases {
+            #expect(reroute(url, from: service, isClick: true) == nil)
+        }
+    }
+
+    @Test func aSignInHopThroughTheSameSitesIsNotTouched() {
+        let hop = URL(string: "https://www.facebook.com/x/redirect?u=https%3A%2F%2Fwww.instagram.com%2Faccounts%2Flogin%2F")!
+        #expect(reroute(hop, from: .instagram, isClick: false) == nil)
+    }
+
+    @Test func theAddressInTheUsualParameterDecides() {
+        let own = URL(string: "https://x.com/i/redirect?ref=https%3A%2F%2Fads.example%2F&url=https%3A%2F%2Ftwitter.com%2Fgithub")!
+        #expect(reroute(own, from: .x, isClick: true) == nil)
+    }
+
+    private func reroute(_ url: URL, from service: Service, isClick: Bool) -> LinkPolicy.Destination? {
+        var follower = LinkFollower()
+        return follower.reroute(url, from: service, isClick: isClick, page: service.origin)
+    }
+}
+
+@Suite struct LinkFollowerTests {
+    let page = URL(string: "https://www.youtube.com/watch?v=1")!
+    let outside = URL(string: "https://idp.example.com/sso")!
+
+    private func hop(_ follower: inout LinkFollower, _ url: URL, isClick: Bool = false) -> LinkPolicy.Destination? {
+        follower.reroute(url, from: .youtube, isClick: isClick, page: page)
+    }
+
+    @Test func aRedirectOfALinkLeavesAndAnythingElseStays() {
+        var follower = LinkFollower()
+        #expect(hop(&follower, outside) == nil)
+        #expect(hop(&follower, URL(string: "https://www.youtube.com/about/")!, isClick: true) == nil)
+        #expect(hop(&follower, URL(string: "https://www.youtube.com/about2/")!) == nil)
+        #expect(hop(&follower, outside) == .browser(outside))
+        follower.loadSettled()
+        #expect(hop(&follower, outside) == nil)
+        follower.willLoadLink()
+        #expect(hop(&follower, outside) == .browser(outside))
+    }
+
+    @Test func aLinkWithinThePageIsNotFollowed() {
+        var follower = LinkFollower()
+        #expect(hop(&follower, URL(string: page.absoluteString + "#comments")!, isClick: true) == nil)
+        #expect(hop(&follower, outside) == nil)
+    }
+
+    @Test func aSignInPageMayRedirectAnywhere() {
+        var follower = LinkFollower()
+        #expect(hop(&follower, URL(string: "https://www.youtube.com/signin")!, isClick: true) == nil)
+        #expect(hop(&follower, URL(string: "https://accounts.google.com/ServiceLogin")!) == nil)
+        #expect(hop(&follower, outside) == nil)
+    }
+}

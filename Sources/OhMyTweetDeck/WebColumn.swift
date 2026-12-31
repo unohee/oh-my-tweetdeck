@@ -35,6 +35,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     private var lastLoad: [UUID: Date] = [:]
     private var refreshTimer: Timer?
     private var services: [UUID: Service] = [:]
+    private var links: [UUID: LinkFollower] = [:]
     let status = RefreshStatus()
 
     override init() {
@@ -52,6 +53,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     private func load(_ view: WKWebView, id: UUID, url: URL) {
+        links[id] = nil
         if cookiesReady { view.load(URLRequest(url: url)) } else { pendingLoads[id] = url }
     }
 
@@ -109,6 +111,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     /// Reloads the page a column shows. A first load that failed leaves no URL, and reload()
     /// would then do nothing, so such a column loads its home page.
     private func refresh(_ view: WKWebView, id: UUID) {
+        links[id] = nil
         if view.url != nil { view.reload() } else if let home = homes[id] { load(view, id: id, url: home) }
     }
 
@@ -118,6 +121,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         homes.removeValue(forKey: id)
         lastLoad.removeValue(forKey: id)
         services.removeValue(forKey: id)
+        links[id] = nil
         status.remove(id)
     }
 
@@ -179,6 +183,10 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         if let id = id(of: webView) { status.update(id) { $0.started() } }
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let id = id(of: webView) { links[id]?.loadSettled() }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if let id = id(of: webView) {
             lastLoad[id] = Date()
@@ -200,6 +208,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         guard let id = id(of: webView) else { return }
         // Offline at launch: a later tick retries, which is how the column recovers.
         lastLoad[id] = Date()
+        if !webView.isLoading { links[id]?.loadSettled() }
         status.update(id) { $0.ended(with: error, stillLoading: webView.isLoading) }
     }
 
@@ -212,7 +221,9 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     // permalinks); send everything else to the default browser.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url { open(url, from: webView) }
+        if let url = navigationAction.request.url, let id = id(of: webView), let service = services[id] {
+            open(LinkPolicy.destination(for: url, from: service), in: webView, id: id)
+        }
         return nil
     }
 
@@ -220,20 +231,19 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         // New windows (no target frame) are handled by createWebViewWith.
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url,
-              let service = id(of: webView).flatMap({ services[$0] }) else { return decisionHandler(.allow) }
-        // Redirectors leave the site however they are reached. Other navigations that are not
-        // clicks stay allowed: login flows hop through hosts we do not know.
-        guard navigationAction.navigationType == .linkActivated || LinkPolicy.isRedirector(url),
-              LinkPolicy.destination(for: url, from: service) != .column(url)
-        else { return decisionHandler(.allow) }
+              let id = id(of: webView), let service = services[id] else { return decisionHandler(.allow) }
+        let isClick = navigationAction.navigationType == .linkActivated
+        guard let destination = links[id, default: LinkFollower()]
+            .reroute(url, from: service, isClick: isClick, page: webView.url) else { return decisionHandler(.allow) }
         decisionHandler(.cancel)
-        open(url, from: webView)
+        open(destination, in: webView, id: id)
     }
 
-    private func open(_ url: URL, from webView: WKWebView) {
-        guard let service = id(of: webView).flatMap({ services[$0] }) else { return }
-        switch LinkPolicy.destination(for: url, from: service) {
-        case .column(let page): webView.load(URLRequest(url: page))
+    private func open(_ destination: LinkPolicy.Destination, in webView: WKWebView, id: UUID) {
+        switch destination {
+        case .column(let page):
+            links[id, default: LinkFollower()].willLoadLink()
+            webView.load(URLRequest(url: page))
         case .browser(let page): NSWorkspace.shared.open(page)
         case .ignore: break
         }

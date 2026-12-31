@@ -126,8 +126,8 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
   playing. Only a column holding unsent text is left alone, and its reload button turns orange. The
   button in a column header reloads that column without asking; it shows a spinner while loading,
   turns orange when a load failed, and its tooltip has the time of the last update.
-- **Links**: links to other sites open in your default browser, including the ones Threads,
-  Instagram and YouTube wrap in their own redirect address. Posts and profiles open in the column.
+- **Links**: links to other sites open in your default browser, including the ones the
+  sites wrap in a redirect address of their own. Posts and profiles open in the column.
 - **Compose** (⌘N toggles, ⌘↩ posts): pick targets; each shows its remaining length in that
   service's own counting (X weighted: CJK/emoji = 2, URL = 23; Threads: emoji = UTF-8 bytes).
 - **Accounts…** (⌘,): Threads and Instagram credentials.
