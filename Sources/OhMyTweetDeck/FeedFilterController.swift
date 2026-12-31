@@ -7,7 +7,6 @@ private let log = Logger(subsystem: "dev.unohee.OhMyTweetDeck", category: "FeedF
 
 /// Per-column state shown in the column header.
 struct ColumnFilterState: Equatable {
-    /// `active` (posts found), `inactive` (no post could be read), `paused` (profile/permalink page).
     var status = "loading"
     var hidden = 0
 }
@@ -31,7 +30,6 @@ final class FeedFilterController: ObservableObject {
     static let queueLimit = 50
 
     @Published private(set) var columns: [UUID: ColumnFilterState] = [:]
-    /// nil: not checked or model stage off; false: the last request got no usable answer.
     @Published private(set) var clefOnline: Bool?
     @Published var rules: FilterRules {
         didSet {

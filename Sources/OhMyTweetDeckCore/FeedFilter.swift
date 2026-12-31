@@ -150,7 +150,6 @@ public enum RuleEngine {
 
     /// Unicode case folding, plus the two spellings it leaves out: Greek capitals carry no accent
     /// (`κέρδος`, `ΚΕΡΔΟΣ`), and Turkish pairs `ı` with `I` and `i` with `İ`.
-    /// An accent or a dot still tells two words in small letters apart.
     private static func firstMatch(_ entries: [String], in text: String) -> String? {
         func folded(_ s: String) -> String { s.folding(options: .caseInsensitive, locale: nil) }
         func accentless(_ s: String) -> String? {

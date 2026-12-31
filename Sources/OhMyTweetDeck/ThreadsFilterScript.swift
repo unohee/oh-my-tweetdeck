@@ -11,8 +11,7 @@ let threadsFilterScript = #"""
 //   - body text = span[dir="auto"] inside the post, outside links and buttons, without <time>;
 //   - the feed is virtualised: nodes are removed while scrolling and re-created later, so verdicts
 //     are kept here by post id and re-applied whenever a node appears.
-// Selectors come from a live site and rot. A post that cannot be read is never hidden, and when none
-// can be read, status says so.
+// Selectors come from a live site and rot.
 (() => {
   if (window.__omt) return;
   // Login flows hop to instagram.com / meta.com in the same web view: stay out of those pages.
@@ -46,7 +45,6 @@ let threadsFilterScript = #"""
     return links[0] || null;
   }
 
-  // decodeURIComponent throws on a stray %, which would end the scan at this post.
   function handleOf(segment) {
     try { return decodeURIComponent(segment); } catch { return segment; }
   }

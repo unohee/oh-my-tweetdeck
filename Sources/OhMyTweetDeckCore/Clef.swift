@@ -25,7 +25,6 @@ public struct ClefClassifier: Sendable {
             .flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
     }
 
-    /// What the reader wants to see; nil when the setting is empty and the question is not asked.
     private var want: String? {
         let want = settings.want.trimmingCharacters(in: .whitespacesAndNewlines)
         return want.isEmpty ? nil : want
