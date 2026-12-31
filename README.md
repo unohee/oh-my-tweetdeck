@@ -194,9 +194,10 @@ scripts/release.sh           publishes the GitHub Release for the Info.plist ver
 
 - X posting drives x.com's page. The send-button selectors (`data-testid="tweetButton"`)
   come from x.com's DOM and can change. If the button is not found, the sheet asks you to
-  press Post yourself, and "Mark as posted" records the result. Images are not sent to X.
-- Instagram and Threads image posts need an image already hosted at a public URL. The app
-  does not upload or host local files yet.
+  press Post yourself, and "Mark as posted" records the result. An
+  attached image file is put into x.com's composer; an image given only as a URL is not.
+- Instagram and Threads fetch images from a public URL. To attach a file for them, set up your own
+  S3-compatible storage in Accounts; the app uploads the file there as a JPEG.
 - Threads/Instagram tokens are pasted manually; there is no OAuth flow or token refresh yet.
 - Sign-in buttons that open a popup window (Google, Apple, Facebook) may not complete inside a
   column; use the site's own username/password login.
