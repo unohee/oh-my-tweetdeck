@@ -188,10 +188,13 @@ import Testing
 @Suite struct LinkFollowerTests {
     let page = URL(string: "https://www.youtube.com/watch?v=1")!
     let about = URL(string: "https://www.youtube.com/about/")!
+    let signIn = URL(string: "https://accounts.google.com/ServiceLogin")!
     let outside = URL(string: "https://idp.example.com/sso")!
+    let start = Date(timeIntervalSince1970: 0)
 
-    private func hop(_ follower: inout LinkFollower, _ url: URL, isClick: Bool = false) -> LinkPolicy.Destination? {
-        follower.reroute(url, from: .youtube, isClick: isClick, page: page)
+    private func hop(_ follower: inout LinkFollower, _ url: URL, isClick: Bool = false,
+                     after seconds: TimeInterval = 0) -> LinkPolicy.Destination? {
+        follower.reroute(url, from: .youtube, isClick: isClick, page: page, at: start + seconds)
     }
 
     @Test func aServerRedirectOfALinkLeaves() {
@@ -201,41 +204,41 @@ import Testing
         #expect(hop(&follower, outside) == .browser(outside))
     }
 
-    @Test func aPageALinkReachedMayRedirectUntilTheReaderActs() {
+    @Test func aDeckPageNeverTakesTheColumnElsewhere() {
         var follower = LinkFollower()
-        follower.willLoadLink()
-        follower.userActed()
-        follower.pageShown()
+        follower.settled(on: page)
         #expect(hop(&follower, outside) == .browser(outside))
-        #expect(hop(&follower, outside) == .ignore)
-        #expect(hop(&follower, outside, isClick: true) == .browser(outside))
-        follower.userActed()
-        #expect(hop(&follower, outside) == nil)
-    }
-
-    @Test func aPageNoLinkReachedMayGoAnywhere() {
-        var follower = LinkFollower()
+        #expect(hop(&follower, outside, after: 1) == .ignore)
+        #expect(hop(&follower, outside, isClick: true, after: 2) == .browser(outside))
+        #expect(hop(&follower, outside, after: 3600) == .browser(outside))
         #expect(hop(&follower, about) == nil)
-        follower.pageShown()
+    }
+
+    @Test func aLoadTheAppStartedMayHopAnywhere() {
+        var follower = LinkFollower()
+        #expect(hop(&follower, page) == nil)
         #expect(hop(&follower, outside) == nil)
-        #expect(hop(&follower, about, isClick: true) == nil)
-        follower.loadFailed()
+        follower.settled(on: nil)
         #expect(hop(&follower, outside) == nil)
     }
 
-    @Test func aLinkWithinThePageIsNotFollowed() {
+    @Test func aLinkWithinASignInPageChangesNothing() {
         var follower = LinkFollower()
-        #expect(hop(&follower, URL(string: page.absoluteString + "#comments")!, isClick: true) == nil)
+        follower.settled(on: signIn)
+        let anchor = URL(string: signIn.absoluteString + "#help")!
+        #expect(follower.reroute(anchor, from: .youtube, isClick: true, page: signIn) == nil)
         #expect(hop(&follower, outside) == nil)
+        #expect(hop(&follower, outside, isClick: true) == .browser(outside))
     }
 
     @Test(arguments: [true, false]) func aSignInPageMayRedirectAnywhere(redirectsAreClicks: Bool) {
         var follower = LinkFollower()
+        follower.settled(on: page)
         #expect(hop(&follower, URL(string: "https://www.youtube.com/signin")!, isClick: true) == nil)
-        #expect(hop(&follower, URL(string: "https://accounts.google.com/ServiceLogin")!, isClick: redirectsAreClicks) == nil)
+        #expect(hop(&follower, signIn, isClick: redirectsAreClicks) == nil)
         #expect(hop(&follower, outside, isClick: redirectsAreClicks) == nil)
-        follower.pageShown()
-        #expect(hop(&follower, outside) == nil)
-        #expect(hop(&follower, outside, isClick: true) == .browser(outside))
+        follower.settled(on: outside)
+        #expect(hop(&follower, URL(string: "https://idp2.example.com/")!) == nil)
+        #expect(hop(&follower, page) == nil)
     }
 }

@@ -88,8 +88,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             source: AdBlockScript.source(enabled: AdBlock.isEnabled(in: .standard)),
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.adWorld))
         if column.service == .threads { feedFilter?.install(in: config) }
-        let view = ColumnWebView(frame: .zero, configuration: config)
-        view.onUserInput = { [weak self, id = column.id] in self?.links[id]?.userActed() }
+        let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = deckUserAgent
         view.allowsBackForwardNavigationGestures = true
         view.uiDelegate = self
@@ -185,7 +184,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if let id = id(of: webView) { links[id]?.pageShown() }
+        if let id = id(of: webView) { links[id, default: LinkFollower()].settled(on: webView.url) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -209,7 +208,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         guard let id = id(of: webView) else { return }
         // Offline at launch: a later tick retries, which is how the column recovers.
         lastLoad[id] = Date()
-        if !webView.isLoading { links[id]?.loadFailed() }
+        if !webView.isLoading { links[id, default: LinkFollower()].settled(on: webView.url) }
         status.update(id) { $0.ended(with: error, stillLoading: webView.isLoading) }
     }
 

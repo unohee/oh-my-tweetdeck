@@ -73,7 +73,7 @@ let cases: [(service: Service, link: String, leaves: Bool)] = [
         if let url = a.request.url { open(LinkPolicy.destination(for: url, from: service)) }
         return nil
     }
-    func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.pageShown() }
+    func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.settled(on: webView.url) }
     func open(_ destination: LinkPolicy.Destination) {
         switch destination {
         case .column(let url): follower.willLoadLink(); web.load(URLRequest(url: url))

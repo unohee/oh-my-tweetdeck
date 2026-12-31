@@ -34,6 +34,8 @@ public enum LinkPolicy {
     ]
     private static let signInHostPrefixes = ["accounts.", "accountscenter.", "appleid.", "auth.", "login."]
 
+    static func isDeckPage(_ url: URL) -> Bool { isWeb(url) && matches(url, deckHosts) }
+
     static func isSignIn(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
         return signInHostPrefixes.contains(where: host.hasPrefix)
@@ -98,56 +100,46 @@ public enum LinkPolicy {
     }
 }
 
-/// Decides the main-frame navigations of one column, remembering whether the current page comes from
-/// a link: when that page redirects to another site, the redirect still belongs to the link. That
-/// ends when the reader clicks or types, because the page may then leave on their behalf, such as
-/// for a sign-in button.
+/// Decides the main-frame navigations of one column. A page of the deck's sites never takes the
+/// column to another site, however it tries: link, script, meta refresh, form or server redirect.
+/// Only sign-in pages may, because they hop through hosts nobody can list.
 public struct LinkFollower: Sendable {
-    private enum Origin { case other, link, linkShown, signIn }
+    /// `other`: a load the app started, or a sign-in or outside page. `signIn`: a load passing
+    /// through a sign-in host.
+    private enum Origin { case other, deckPage, signIn }
     private var origin = Origin.other
-    private var redirected: LinkPolicy.Destination?
+    private var redirected: (to: LinkPolicy.Destination, at: Date)?
 
     public init() {}
 
     /// Where a navigation goes instead, or nil to let the column load it.
     /// - isClick: WebKit reports it as an activated link.
     /// - page: the address the column shows.
-    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?) -> LinkPolicy.Destination? {
+    public mutating func reroute(_ url: URL, from service: Service, isClick: Bool, page: URL?,
+                                 at now: Date = Date()) -> LinkPolicy.Destination? {
         let destination = LinkPolicy.destination(for: url, from: service)
-        let follows = origin == .link || origin == .linkShown
         guard destination == .column(url) else {
             // WebKit keeps reporting the redirects of a clicked link as clicks.
             if origin == .signIn { return nil }
             if isClick { return destination }
-            // Sign-in flows hop through hosts nobody can list, so only a link may leave.
-            guard follows || LinkPolicy.isRedirector(url) else { return nil }
+            guard origin == .deckPage || LinkPolicy.isRedirector(url) else { return nil }
             // A page may redirect twice, by script and by meta refresh in case scripts are off.
-            defer { redirected = destination }
-            return follows && redirected == destination ? .ignore : destination
+            if let last = redirected, last.to == destination, now.timeIntervalSince(last.at) < 5 { return .ignore }
+            redirected = (destination, now)
+            return destination
         }
-        // WebKit starts no load for a link within the page, so nothing would end the following.
-        let staysOnPage = isClick && url.fragment != nil && Self.withoutFragment(url) == page.map(Self.withoutFragment)
-        origin = !(isClick || follows) || staysOnPage ? .other : LinkPolicy.isSignIn(url) ? .signIn : .link
-        redirected = nil
+        // WebKit starts no load for a link within the page, so the page stays what it was.
+        if isClick, url.fragment != nil, Self.withoutFragment(url) == page.map(Self.withoutFragment) { return nil }
+        if LinkPolicy.isSignIn(url) { origin = .signIn } else if isClick { origin = .deckPage }
         return nil
     }
 
     /// The column is about to load a link itself (target=_blank, or an unwrapped redirector).
-    public mutating func willLoadLink() {
-        origin = .link
-        redirected = nil
-    }
+    public mutating func willLoadLink() { origin = .deckPage }
 
-    public mutating func pageShown() { origin = origin == .link ? .linkShown : .other }
-
-    /// The load ended without showing a page.
-    public mutating func loadFailed() {
-        if origin != .linkShown { origin = .other }
-    }
-
-    /// The reader clicked or typed in the page.
-    public mutating func userActed() {
-        if origin == .linkShown { origin = .other }
+    /// A load showed its page, or ended and left `page` in the column.
+    public mutating func settled(on page: URL?) {
+        origin = page.map { LinkPolicy.isDeckPage($0) && !LinkPolicy.isSignIn($0) } == true ? .deckPage : .other
     }
 
     private static func withoutFragment(_ url: URL) -> String {

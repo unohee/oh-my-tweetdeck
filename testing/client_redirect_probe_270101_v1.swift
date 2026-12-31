@@ -1,5 +1,5 @@
 // Created: 2027-01-01
-// Purpose: Count pages reached by a link that redirect to another site and open there exactly once, and buttons on them that must stay.
+// Purpose: Count pages reached by a link that redirect to another site and open there exactly once, and sign-in pages that must stay in the column.
 // Dependencies: WebKit, the sources run_probe.sh adds; simulated pages, non-persistent data store
 // Test Status: manual; the pages are simulated, no live site was seen doing this
 // Usage: testing/run_probe.sh testing/client_redirect_probe_270101_v1.swift
@@ -9,7 +9,7 @@ import WebKit
 let target = "https://example.com/omt"
 let button = "<body style='margin:0'><button style='width:480px;height:900px' onclick=\"location.href='\(target)'\">sign in</button>"
 let pages: [(name: String, html: String)] = [
-    ("sign-in button, clicked", button),
+    ("button, clicked", button), ("sign-in host button, clicked", button), ("page not reached by a link", "<script>location.href='\(target)'</script>"),
     ("inline script", "<script>location.href='\(target)'</script>"),
     ("inline replace", "<script>location.replace('\(target)')</script>"),
     ("onload script", "<body onload=\"location.href='\(target)'\">x</body>"),
@@ -25,7 +25,7 @@ let pages: [(name: String, html: String)] = [
 ]
 
 @MainActor final class Runner: NSObject, WKNavigationDelegate {
-    var web = ColumnWebView()
+    var web = WKWebView()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
     var service = Service.x, follower = LinkFollower(), opened = 0
     func newColumn() {
@@ -33,9 +33,8 @@ let pages: [(name: String, html: String)] = [
         web.stopLoading()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        web = ColumnWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 900), configuration: config)
+        web = WKWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 900), configuration: config)
         web.navigationDelegate = self
-        web.onUserInput = { [weak self] in self?.follower.userActed() }
         window.contentView = web
         window.orderBack(nil)
     }
@@ -44,14 +43,16 @@ let pages: [(name: String, html: String)] = [
         for page in pages { for next in Service.allCases {
             service = next; opened = 0; follower = LinkFollower()
             newColumn()
-            follower.willLoadLink()
-            web.loadSimulatedRequest(URLRequest(url: service.origin.appending(path: "leaving")), responseHTML: page.html)
+            if !page.name.contains("not reached") { follower.willLoadLink() }
+            let signIn = page.name.contains("sign-in")
+            let address = signIn ? URL(string: "https://accounts.google.com/leaving")! : service.origin.appending(path: "leaving")
+            web.loadSimulatedRequest(URLRequest(url: address), responseHTML: page.html)
             if page.name.contains("clicked elsewhere") { try? await Task.sleep(for: .seconds(1)); click() }
             let isButton = page.html == button
             try? await Task.sleep(for: .seconds(page.name.hasSuffix("15") ? 20 : page.name.contains("5") ? 8 : 2.5))
             if isButton { click(); try? await Task.sleep(for: .seconds(2.5)) }
             total += 1
-            if opened == (isButton ? 0 : 1), (web.url?.host == "example.com") == isButton { right += 1 } else { print("  \(next) \(page.name): opened \(opened) times, column \(web.url?.absoluteString ?? "-")") }
+            if opened == (signIn ? 0 : 1), (web.url?.host == "example.com") == signIn { right += 1 } else { print("  \(next) \(page.name): opened \(opened) times, column \(web.url?.absoluteString ?? "-")") }
         } }
         print("client redirects: \(right)/\(total) ended in the right place")
         exit(right == total ? 0 : 1)
@@ -72,7 +73,7 @@ let pages: [(name: String, html: String)] = [
         decisionHandler(.cancel)
         if case .browser = destination { opened += 1 }
     }
-    func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.pageShown() }
+    func webView(_ webView: WKWebView, didCommit n: WKNavigation!) { follower.settled(on: webView.url) }
 }
 setvbuf(stdout, nil, _IONBF, 0)
 var keep: Runner?  // delegates are weak
