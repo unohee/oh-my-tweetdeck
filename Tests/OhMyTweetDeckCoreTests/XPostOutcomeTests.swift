@@ -105,6 +105,24 @@ import Testing
         #expect(look(&t, draft) == .pressByHand)
     }
 
+    @Test func aClickBeforeTheComposerShowsChangesNothing() {
+        let blank = Composer(button: .missing, isDraft: false, hasDraft: false, hasContent: false)
+        var t = XPostTracker()
+        t.person(.other)
+        look(&t, blank)
+        t.person(.other)
+        #expect(t.outcome == failed)
+        #expect(look(&t, draft) == .press)
+    }
+
+    @Test func clearingTheTextBeforeAnyPressIsFailed() {
+        var t = XPostTracker()
+        look(&t, draft, canPress: false)
+        t.person(.other)
+        look(&t, home, times: 5)
+        #expect(t.outcome == failed)
+    }
+
     @Test func nothingDoneIsFailed() {
         var t = XPostTracker()
         #expect(t.outcome == failed)

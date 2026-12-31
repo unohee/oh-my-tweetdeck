@@ -158,7 +158,8 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate, WK
         case .loading, .disabled, .pressByHand, .otherText:
             if isAttaching { return }
             if dryRun {
-                status = page?.button == .ready ? "Dry run — ready, not sending" : "Dry run — \(page?.button.rawValue ?? "loading")"
+                let draft = page?.isDraft == true ? "draft recognised" : "draft not recognised"
+                status = "Dry run, not sending — button \(page?.button.rawValue ?? "unreadable"), \(draft)"
             } else if !autoSend {
                 status = "Check the image in the page, then press Post"
             } else if step == .otherText {

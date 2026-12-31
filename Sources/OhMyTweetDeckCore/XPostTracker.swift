@@ -57,7 +57,8 @@ public struct XPostTracker: Equatable, Sendable {
     private var goneStreak = 0
     /// Looks since the last press of Post, or since a click while no Post button could be found.
     private var looksSincePress: Int?
-    /// The person's last act that is not a press of Post, since the last press.
+    /// Since the last press the person did something that can explain why the draft left, or that
+    /// may itself have been a press.
     private var actedElsewhere = false
     /// The person did something else in the page at least once, so the text may no longer be the draft's.
     private var mayBeEdited = false
@@ -117,10 +118,12 @@ public struct XPostTracker: Equatable, Sendable {
         switch act {
         case .post: startWatching()
         case .other:
-            actedElsewhere = true
+            // Before a press nothing can have been sent, unless the draft was there with no Post
+            // button to recognise: then this may have been a press.
+            let mayBePress = phase == .waiting && isInComposer && composer?.button == .missing
             mayBeEdited = true
-            // With no Post button to recognise, any click may have been on it.
-            if phase == .waiting, composer?.button == .missing { looksSincePress = 0 }
+            if mayBePress { looksSincePress = 0 }
+            if mayBePress || phase != .waiting { actedElsewhere = true }
         }
     }
 
