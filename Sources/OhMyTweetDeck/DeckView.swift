@@ -33,6 +33,9 @@ struct DeckView: View {
             .scrollDisabled(width * Double(model.columns.count) <= geo.size.width + 1)
         }
         .background(Color(nsColor: .separatorColor))
+        .alert("Could not save the columns", isPresented: Binding(
+            get: { model.saveError != nil }, set: { if !$0 { model.saveError = nil } }
+        )) {} message: { Text(model.saveError ?? "") }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -170,17 +173,22 @@ struct CustomColumnSheet: View {
             Text("New \(service.displayName) column").font(.headline)
             TextField("Title", text: $title, prompt: Text("e.g. #swiftlang"))
             TextField("Path", text: $path, prompt: Text("e.g. /search?q=swiftlang&f=live"))
-            Text("Any page on \(service.origin.host ?? ""), such as a profile, list or search.")
-                .font(.caption).foregroundStyle(.secondary)
+            if let host = service.foreignHost(in: path) {
+                Text("This address is on \(host). A \(service.displayName) column can only show pages of \(service.origin.host ?? "").")
+                    .font(.caption).foregroundStyle(.red)
+            } else {
+                Text("Any page on \(service.origin.host ?? ""), such as a profile, list or search. You can paste its address.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Add") {
-                    model.addColumn(service, feed: Feed(title: title.isEmpty ? path : title, path: path))
+                    model.addColumn(service, feed: service.feed(for: path, title: title))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(path.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(path.trimmingCharacters(in: .whitespaces).isEmpty || service.foreignHost(in: path) != nil)
             }
         }
         .padding(20)

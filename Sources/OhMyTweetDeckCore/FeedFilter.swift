@@ -52,6 +52,16 @@ public struct ClefSettings: Codable, Equatable, Sendable {
         self.want = want
         self.threshold = threshold
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ClefSettings()
+        self.init(enabled: (try? c.decode(Bool.self, forKey: .enabled)) ?? d.enabled,
+                  baseURL: (try? c.decode(String.self, forKey: .baseURL)) ?? d.baseURL,
+                  avoid: (try? c.decode(String.self, forKey: .avoid)) ?? d.avoid,
+                  want: (try? c.decode(String.self, forKey: .want)) ?? d.want,
+                  threshold: (try? c.decode(Double.self, forKey: .threshold)) ?? d.threshold)
+    }
 }
 
 /// The reader's feed filter. Lists are matched case-insensitively.
@@ -87,17 +97,18 @@ public struct FilterRules: Codable, Equatable, Sendable {
         self.clef = clef
     }
 
-    // Decode field by field so a file written by an older build still loads.
+    // Field by field, so a file from another version, or with one bad value, keeps the rest.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = FilterRules()
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
-        allowedHandles = try c.decodeIfPresent([String].self, forKey: .allowedHandles) ?? d.allowedHandles
-        blockedHandles = try c.decodeIfPresent([String].self, forKey: .blockedHandles) ?? d.blockedHandles
-        handlePatterns = try c.decodeIfPresent([String].self, forKey: .handlePatterns) ?? d.handlePatterns
-        keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? d.keywords
-        hookPhrases = try c.decodeIfPresent([String].self, forKey: .hookPhrases) ?? d.hookPhrases
-        clef = try c.decodeIfPresent(ClefSettings.self, forKey: .clef) ?? d.clef
+        func list(_ key: CodingKeys) -> [String]? { (try? c.decode(Readable<String>.self, forKey: key))?.elements }
+        self.init(enabled: (try? c.decode(Bool.self, forKey: .enabled)) ?? d.enabled,
+                  allowedHandles: list(.allowedHandles) ?? d.allowedHandles,
+                  blockedHandles: list(.blockedHandles) ?? d.blockedHandles,
+                  handlePatterns: list(.handlePatterns) ?? d.handlePatterns,
+                  keywords: list(.keywords) ?? d.keywords,
+                  hookPhrases: list(.hookPhrases) ?? d.hookPhrases,
+                  clef: (try? c.decode(ClefSettings.self, forKey: .clef)) ?? d.clef)
     }
 
     /// Adds `handle` to the block list (and drops it from the allow list).
@@ -160,18 +171,15 @@ public struct FilterRuleStore: Sendable {
     }
 
     public func load() -> FilterRules {
-        guard let data = try? Data(contentsOf: fileURL),
-              let rules = try? JSONDecoder().decode(FilterRules.self, from: data)
-        else { return FilterRules() }
-        return rules
+        (try? Data(contentsOf: fileURL)).map(Self.read) ?? FilterRules()
     }
 
     public func save(_ rules: FilterRules) throws {
-        try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(rules).write(to: fileURL, options: .atomic)
+        try SavedFile.save(rules, to: fileURL, read: Self.read)
+    }
+
+    private static func read(_ data: Data) -> FilterRules {
+        SavedFile.json(data).flatMap { SavedFile.decode(FilterRules.self, from: $0) } ?? FilterRules()
     }
 }
 

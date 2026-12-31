@@ -103,4 +103,10 @@ public struct Feed: Codable, Hashable, Sendable {
         self.title = title
         self.path = path.hasPrefix("/") ? path : "/" + path
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        path = try c.decode(String.self, forKey: .path)
+        title = (try? c.decode(String.self, forKey: .title)) ?? path
+    }
 }

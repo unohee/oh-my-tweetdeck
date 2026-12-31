@@ -117,9 +117,12 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
 ## Using it
 
 - **Add column**: toolbar `+` → pick a preset, or "Custom path…" for any page on the service
-  (a profile, list, or `/search?q=…&f=live`).
+  (a profile, list, or `/search?q=…&f=live`). A pasted page address works too.
 - **Column menu (…)**: go home, move left/right, width, remove. The layout is saved to
   `~/Library/Application Support/dev.unohee.OhMyTweetDeck/columns.json`.
+  A damaged file, or one from a newer version, loses only the entries that cannot be read, and
+  before the next save the original is kept beside it as `columns.original-1.json` (`filters.json`
+  likewise).
 - **Auto-refresh**: toolbar clock menu → Off, or every 1/2/5/10/15 min (default 5). A column
   reloads only when it is idle: on its home page, near the top, nothing typed or focused, no
   dialog open and nothing playing with sound. A busy column is checked again 30 s later.
