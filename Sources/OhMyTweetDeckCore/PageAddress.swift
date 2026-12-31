@@ -1,7 +1,6 @@
 import Foundation
 
 extension Service {
-    /// Other hosts whose pages have the same path on `origin`.
     private var aliases: [String] {
         switch self {
         case .x: return ["x.com", "mobile.x.com", "twitter.com", "mobile.twitter.com"]
@@ -45,7 +44,6 @@ extension Service {
         aliases.contains(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
     }
 
-    /// Text without the spaces around it and without line breaks, which a paste may bring along.
     private static func clean(_ typed: String) -> String {
         String(String.UnicodeScalarView(typed.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F }))
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -53,9 +51,6 @@ extension Service {
 
     private static func isLeading(_ c: Character) -> Bool { c == "/" || c.isWhitespace }
 
-    /// Host and remainder of an address, with or without `https://`. Paths saved by 0.2.0 start with
-    /// a "/" even when an address was pasted. A first path segment without a scheme only counts as
-    /// a host when it has a dot.
     private static func split(_ typed: String) -> (host: String?, rest: String, hasScheme: Bool) {
         let text = clean(typed)
         var address = text.drop(while: isLeading)
@@ -72,7 +67,6 @@ extension Service {
         return (host, String(address[end...]), hasScheme)
     }
 
-    /// `youtu.be/<id>?t=10` is `/watch?v=<id>&t=10`.
     private static func watchPath(_ rest: String) -> String {
         let (path, query) = cut(rest, at: "?")
         let id = path.split(separator: "/").first.map(String.init) ?? ""
@@ -88,7 +82,6 @@ extension Service {
     private static let pathBytes = Set((unreserved + "!$&'()*+,;=:@/").utf8)
     private static let queryBytes = Set((unreserved + "!$&'()*+,;=:@/?").utf8)
 
-    /// Percent-encodes what may not appear in a URL and keeps escapes that are already there.
     private static func encoded(_ text: String, allowing allowed: Set<UInt8>) -> String {
         let bytes = Array(text.utf8)
         func isHex(_ i: Int) -> Bool { i < bytes.count && Character(UnicodeScalar(bytes[i])).isHexDigit }

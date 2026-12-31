@@ -65,7 +65,6 @@ public struct ColumnStore: Sendable {
         let list = try? JSONDecoder().decode(Readable<Column>.self, from: data)
         var seen: Set<UUID> = []
         return (list?.elements ?? SavedFile.salvage(Column.self, from: data)).map { column in
-            // Web views and headers are kept by id, so two columns may not share one.
             var column = column
             if !seen.insert(column.id).inserted { column.id = UUID() }
             return column

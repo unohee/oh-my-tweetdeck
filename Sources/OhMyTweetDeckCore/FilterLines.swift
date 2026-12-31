@@ -1,12 +1,9 @@
 import Foundation
 
-/// Reads a damaged `filters.json` line by line. The app writes one value per line, so damage to a
-/// bracket, a quote or a name stays on its line instead of shifting every list after it.
 struct FilterLines {
     private static let lists = ["allowedHandles", "blockedHandles", "handlePatterns", "keywords", "hookPhrases"]
     private static let clefValues = ["avoid", "baseURL", "enabled", "threshold", "want"]
 
-    /// The values found, in the shape of the file. Empty when the file is not one value per line.
     private(set) var json: [String: Any] = [:]
     private var strings: [String: [String]] = [:]
     private var clef: [String: Any] = [:]
@@ -18,7 +15,6 @@ struct FilterLines {
         for line in lines {
             let (texts, rest) = Self.split(line)
             let ending = rest.trimmingCharacters(in: .whitespaces)
-            // Names have two spaces before them; list entries and the values in "clef" have four.
             let isDeep = line.hasPrefix("   ")
             if rest.contains(where: { ":[{".contains($0) }),
                let (name, value) = named(line, among: Self.lists.filter { strings[$0] == nil }) {
@@ -46,8 +42,6 @@ struct FilterLines {
         if nested { clef[name] = value } else { json[name] = value }
     }
 
-    /// The name at the start of a line and what follows it. The mark after a name may have been
-    /// lost or may stand inside it, so every mark is tried.
     private func named(_ line: String, among names: [String]) -> (name: String, value: String)? {
         for mark in line.indices where ":[{".contains(line[mark]) {
             if let name = name(String(line[..<mark]), among: names) { return (name, String(line[mark...])) }
@@ -55,7 +49,6 @@ struct FilterLines {
         return nil
     }
 
-    /// The name in `names` that `text` spells, give or take one letter.
     private func name(_ text: String, among names: [String]) -> String? {
         let letters = text.filter { $0.isASCII && $0.isLetter }
         return names.first { $0 == letters } ?? names.first { Self.isOneEditApart(Array($0), Array(letters)) }
@@ -68,14 +61,12 @@ struct FilterLines {
         return start + end >= max(a.count, b.count) - 1
     }
 
-    /// The complete strings of a line, and the line without them.
     private static func split(_ line: String) -> (texts: [String], rest: String) {
         var texts: [String] = [], rest = ""
         var i = line.startIndex
         while i < line.endIndex {
             guard line[i] == "\"", let end = endOfString(line, from: i),
                   let text = try? JSONDecoder().decode(String.self, from: Data(line[i..<end].utf8)),
-                  // A stray quote pairs up with the next string's opening quote.
                   !text.allSatisfy(\.isWhitespace) || line[end...].first.map({ $0 == "," }) ?? true else {
                 rest.append(line[i])
                 i = line.index(after: i)

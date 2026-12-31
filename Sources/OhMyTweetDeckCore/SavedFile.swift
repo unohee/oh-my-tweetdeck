@@ -1,9 +1,6 @@
 import Foundation
 
-/// Reads and writes the deck's JSON files (`columns.json`, `filters.json`) without losing what this
-/// build cannot read: a hand edit, a torn write, or a field a newer version added.
 enum SavedFile {
-    /// The JSON in `data`; from a damaged file, every value that is still readable.
     static func json(_ data: Data) -> Any? {
         if let whole = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) { return finite(whole) }
         var parser = LenientJSON(data)
@@ -26,8 +23,6 @@ enum SavedFile {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    /// Every `T` in a file that is not a plain list of them. Intact objects are found wherever they
-    /// start, so damage before one, such as a lost quote, does not swallow it.
     static func salvage<T: Decodable>(_ type: T.Type, from data: Data) -> [T] {
         let bytes = Array(data)
         var found: [T] = []
@@ -54,8 +49,6 @@ enum SavedFile {
         return found
     }
 
-    /// Replaces `file` with `value`. When reading the file with `read` does not account for
-    /// everything in it, a copy stays beside it; if that copy cannot be made, nothing is written.
     static func save<T: Encodable>(_ value: T, to file: URL, read: (Data) -> T) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
@@ -68,11 +61,9 @@ enum SavedFile {
                 try FileManager.default.moveItem(at: file, to: try freeName(for: file))
             }
         }
-        // Atomic, so a crash mid-save cannot leave a truncated file.
         try encoded.write(to: file, options: .atomic)
     }
 
-    /// Whether everything in the JSON `original` is also in `copy`.
     private static func covers(_ original: Data, _ copy: Data) -> Bool {
         guard let a = try? JSONSerialization.jsonObject(with: original, options: .fragmentsAllowed),
               let b = try? JSONSerialization.jsonObject(with: copy, options: .fragmentsAllowed) else { return false }
@@ -108,13 +99,11 @@ enum SavedFile {
         (1...).lazy.map { name($0, for: file) }.first { !FileManager.default.fileExists(atPath: $0.path) }!
     }
 
-    /// `columns.original-1.json` beside `columns.json`.
     private static func name(_ number: Int, for file: URL) -> URL {
         file.deletingPathExtension().appendingPathExtension("original-\(number)").appendingPathExtension(file.pathExtension)
     }
 }
 
-/// An array that drops the elements it cannot decode.
 struct Readable<Element: Decodable>: Decodable {
     var elements: [Element]
 
@@ -128,8 +117,6 @@ struct Readable<Element: Decodable>: Decodable {
     }
 }
 
-/// Reads damaged JSON: skips what makes no sense up to the next comma or closing bracket, and
-/// closes whatever a truncated file left open.
 private struct LenientJSON {
     private let bytes: [UInt8]
     private var i = 0
@@ -137,7 +124,6 @@ private struct LenientJSON {
 
     init(_ data: Data) { bytes = Array(data) }
 
-    /// The index after the bracket that closes the object at `start`.
     static func endOfObject(in bytes: [UInt8], at start: Int) -> Int? {
         var depth = 0, inString = false, i = start
         while i < min(bytes.count, start + 65_536), depth <= maxDepth {
@@ -156,7 +142,6 @@ private struct LenientJSON {
     }
 
     mutating func parse() -> Any? {
-        // Skip a byte order mark or stray text before the next bracket.
         while i < bytes.count, bytes[i] != UInt8(ascii: "["), bytes[i] != UInt8(ascii: "{") { i += 1 }
         return value(depth: 0)
     }
@@ -199,13 +184,11 @@ private struct LenientJSON {
         return members
     }
 
-    /// Moves to the next item of a container, or past its end.
     private mutating func nextItem(until close: UInt8) -> Bool {
         while i < bytes.count {
             skipSpace()
             guard i < bytes.count else { return false }
             if bytes[i] == close { i += 1; return false }
-            // The other bracket closes a container around this one: its own closing bracket is missing.
             if bytes[i] == UInt8(ascii: "]") || bytes[i] == UInt8(ascii: "}") { return false }
             if bytes[i] != UInt8(ascii: ","), bytes[i] != UInt8(ascii: ":") { return true }
             i += 1

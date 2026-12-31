@@ -97,7 +97,6 @@ public struct FilterRules: Codable, Equatable, Sendable {
         self.clef = clef
     }
 
-    // Field by field, so a file from another version, or with one bad value, keeps the rest.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = FilterRules()
@@ -181,7 +180,6 @@ public struct FilterRuleStore: Sendable {
     private static func read(_ data: Data) -> FilterRules {
         let isWhole = (try? JSONSerialization.jsonObject(with: data)) != nil
         var json = SavedFile.json(data) as? [String: Any] ?? [:]
-        // A misspelled name is still valid JSON, so the lines then only fill in what is missing.
         json.merge(FilterLines(data).json) { read, line in
             if let read = read as? [String: Any], let line = line as? [String: Any] {
                 return read.merging(line) { isWhole ? $0 : $1 }
