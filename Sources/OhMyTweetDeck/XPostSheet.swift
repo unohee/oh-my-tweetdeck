@@ -26,7 +26,7 @@ struct XPostSheet: View {
                 .frame(minWidth: 520, minHeight: 560)
             Divider()
             HStack {
-                Button("Cancel") { onFinish(.failed("Cancelled")) }
+                Button("Cancel") { onFinish(driver.cancelOutcome) }
                 Spacer()
                 Button("Mark as posted") { onFinish(.posted(nil)) }
                     .help("Use this if you pressed Post in the page and it went through")
@@ -63,7 +63,19 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate {
     private var ticks = 0
     private var ticksSinceClick = 0
     private var goneStreak = 0
+    private var draftPresent = false
     weak var webView: WKWebView?
+
+    /// Seconds / 2 after the click from which a draft still in the composer means x.com refused it.
+    private let refusedAfterTicks = 40
+
+    /// What closing the sheet means: after the app pressed Post, the post may be out unless the
+    /// text is still sitting in the composer long after.
+    var cancelOutcome: AppModel.OutcomeState {
+        let refused = ticksSinceClick > refusedAfterTicks && draftPresent
+        if phase == .waiting || refused { return .failed("Cancelled") }
+        return .unconfirmed(PublishError.unconfirmed(.x).description)
+    }
 
     /// Consecutive "draft gone" probes (0.5 s apart) required before calling it posted.
     private let requiredGoneStreak = 3
@@ -153,10 +165,12 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate {
             // Flip the phase before the async click so a second probe can never click again.
             phase = .clicking
             status = "Sending…"
-            webView.evaluateJavaScript(XWebIntent.clickScript) { [weak self] result, _ in
+            webView.evaluateJavaScript(XWebIntent.clickScript) { [weak self] result, error in
                 Task { @MainActor in
                     guard let self else { return }
-                    if (result as? Bool) == true {
+                    // An error means the page moved on under the script, maybe because the click
+                    // worked: watch the draft instead of ever clicking a second time.
+                    if error != nil || (result as? Bool) == true {
                         self.phase = .sent
                     } else {
                         self.phase = .waiting
@@ -174,10 +188,11 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate {
     private func handleDraftProbe(_ present: Bool?) {
         // nil = the page was navigating; neither evidence of success nor of failure.
         guard let present else { return }
+        draftPresent = present
         goneStreak = present ? 0 : goneStreak + 1
         if goneStreak >= requiredGoneStreak {
             finish()
-        } else if ticksSinceClick > 40 {
+        } else if ticksSinceClick > refusedAfterTicks {
             status = "Still in the composer — check the page for an error"
         }
     }

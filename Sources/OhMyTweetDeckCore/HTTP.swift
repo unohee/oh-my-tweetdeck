@@ -22,6 +22,13 @@ public struct GraphAPIError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         "HTTP \(status)\(code.map { " (code \($0))" } ?? ""): \(message)"
     }
+
+    /// The API itself refused the request. Server errors, answers from something in between (no
+    /// API error code) and the "unknown" / "temporary" codes 1 and 2 leave the result open.
+    var isRejection: Bool {
+        guard let code else { return false }
+        return status < 500 && code != 1 && code != 2
+    }
 }
 
 /// Shared helpers for the Threads and Instagram Graph APIs, which use the same shapes.

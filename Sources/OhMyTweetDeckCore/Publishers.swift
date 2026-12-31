@@ -18,6 +18,8 @@ public enum PublishError: Error, Equatable, CustomStringConvertible {
     case notConfigured(String)
     case containerFailed(String)
     case containerTimedOut
+    /// The publish call got no usable answer and the service would not say what became of it.
+    case unconfirmed(Service)
     case cancelled
 
     public var description: String {
@@ -26,6 +28,8 @@ public enum PublishError: Error, Equatable, CustomStringConvertible {
         case .notConfigured(let what): return "Not configured: \(what)"
         case .containerFailed(let status): return "Media container failed: \(status)"
         case .containerTimedOut: return "Media container was not ready in time"
+        case .unconfirmed(let service):
+            return "May have been posted. Check \(service.displayName) before sending it again"
         case .cancelled: return "Cancelled"
         }
     }
@@ -85,8 +89,9 @@ public struct ThreadsPublisher: Publisher {
             throw PublishError.containerFailed("no container id")
         }
         try await waitUntilFinished(containerID)
-        let published = try await client.post("\(userID)/threads_publish", form: ["creation_id": containerID])
-        return PublishReceipt(service: .threads, postID: published["id"] as? String)
+        let postID = try await client.publishContainer(
+            containerID, path: "\(userID)/threads_publish", statusField: "status", service: .threads, polling: polling)
+        return PublishReceipt(service: .threads, postID: postID)
     }
 
     private func waitUntilFinished(_ containerID: String) async throws {
@@ -142,8 +147,44 @@ public struct InstagramPublisher: Publisher {
             if attempt + 1 == polling.maxAttempts { throw PublishError.containerTimedOut }
             try await polling.sleep(polling.interval)
         }
-        let published = try await client.post("\(userID)/media_publish", form: ["creation_id": containerID])
-        return PublishReceipt(service: .instagram, postID: published["id"] as? String)
+        let postID = try await client.publishContainer(
+            containerID, path: "\(userID)/media_publish", statusField: "status_code", service: .instagram, polling: polling)
+        return PublishReceipt(service: .instagram, postID: postID)
+    }
+}
+
+// MARK: - Publishing a container
+
+extension GraphClient {
+    /// How long the container is watched before "not published" is believed: the service may still
+    /// be working on a request whose connection was lost.
+    private static let settleTime = Duration.seconds(30)
+
+    /// Publishes a finished container and returns the post id, or nil when the post is confirmed
+    /// but its id was lost. Any answer without an id proves nothing (the connection can drop after
+    /// the post went out), so the container's own status decides. The publish call is never
+    /// repeated: Instagram does not document what a second one does.
+    /// Statuses: https://developers.facebook.com/docs/threads/troubleshooting and
+    /// https://developers.facebook.com/docs/instagram-platform/content-publishing
+    func publishContainer(_ containerID: String, path: String, statusField: String, service: Service,
+                          polling: ContainerPolling) async throws -> String? {
+        let failure: Error
+        do {
+            if let id = try await post(path, form: ["creation_id": containerID])["id"] as? String { return id }
+            failure = PublishError.containerFailed("the service returned no post id")
+        } catch {
+            failure = error
+        }
+        let rejected = (failure as? GraphAPIError)?.isRejection ?? false
+        var last: String?
+        let settleReads = 1 + min(Self.settleTime / max(polling.interval, .milliseconds(1)), Double(polling.maxAttempts - 1))
+        for read in 0..<(rejected ? 1 : max(1, Int(settleReads))) {
+            if read > 0 { try? await polling.sleep(polling.interval) }
+            last = try? await get(containerID, query: ["fields": statusField])[statusField] as? String
+            if last == "PUBLISHED" { return nil }
+        }
+        if rejected || ["FINISHED", "ERROR", "EXPIRED"].contains(last) { throw failure }
+        throw PublishError.unconfirmed(service)
     }
 }
 
@@ -266,6 +307,8 @@ public enum XWebIntent {
 /// Outcome of a cross-post for one service.
 public enum PostOutcome: Sendable {
     case posted(PublishReceipt)
+    /// The post may be out: the service took the request but its answer was lost.
+    case unconfirmed(String)
     case failed(String)
 }
 
@@ -285,6 +328,8 @@ public struct CrossPoster: Sendable {
                 group.addTask {
                     do {
                         return (publisher.service, .posted(try await publisher.publish(draft)))
+                    } catch let error as PublishError where error == .unconfirmed(publisher.service) {
+                        return (publisher.service, .unconfirmed(error.description))
                     } catch {
                         return (publisher.service, .failed(String(describing: error)))
                     }

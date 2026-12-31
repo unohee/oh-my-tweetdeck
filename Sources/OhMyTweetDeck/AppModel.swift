@@ -10,21 +10,25 @@ final class AppModel: ObservableObject {
     @Published var columns: [Column] {
         didSet { persist() }
     }
-    @Published var draftText = ""
-    @Published var draftImageURL = ""
+    @Published var draftText = "" { didSet { draftChanged() } }
+    @Published var draftImageURL = "" { didSet { draftChanged() } }
     /// Local image file chosen in the compose panel.
-    @Published var draftAttachment: URL?
+    @Published var draftAttachment: URL? { didSet { draftChanged() } }
     @Published var isRewriting = false
     @Published var rewriteError: String?
     /// Text before the last AI rewrite, for Undo.
     @Published var textBeforeRewrite: String?
-    @Published var targets: Set<Service> = Set(Service.postTargets)
-    @Published var outcomes: [Service: OutcomeState] = [:]
-    @Published var isPosting = false
+    /// Selected services and the result of each send. Decides what a retry sends.
+    @Published private(set) var session = CrossPostSession()
     /// Bumped each time the compose panel is shown so the editor takes focus.
     @Published var composeFocusRequest = 0
     /// Non-nil while the X web composer sheet is shown.
-    @Published var pendingXPost: PendingXPost?
+    @Published var pendingXPost: PendingXPost? {
+        didSet {
+            // Closed without a result from the sheet: nobody knows whether it went out.
+            if oldValue != nil, pendingXPost == nil { finish(.x, .unconfirmed(PublishError.unconfirmed(.x).description)) }
+        }
+    }
     @Published var saveError: String?
     /// Settings page to show next time the Settings window appears (`SettingsView.Page` raw value).
     @Published var settingsPageRequest: String?
@@ -36,11 +40,7 @@ final class AppModel: ObservableObject {
     let store: ColumnStore
     let credentials: CredentialStore
 
-    enum OutcomeState: Equatable {
-        case sending
-        case posted(String?)
-        case failed(String)
-    }
+    typealias OutcomeState = CrossPostSession.State
 
     struct PendingXPost: Identifiable {
         let id = UUID()
@@ -83,6 +83,16 @@ final class AppModel: ObservableObject {
 
     // MARK: Composer
 
+    var targets: Set<Service> { session.targets }
+    var outcomes: [Service: OutcomeState] { session.outcomes }
+    var isPosting: Bool { session.isPosting }
+
+    func toggleTarget(_ service: Service) { session.toggle(service) }
+
+    private func draftChanged() {
+        if draftText.isEmpty, draftImageURL.isEmpty, draftAttachment == nil { session.draftEmptied() }
+    }
+
     var draft: PostDraft {
         let trimmed = draftImageURL.trimmingCharacters(in: .whitespaces)
         return PostDraft(text: draftText, imageURL: trimmed.isEmpty ? nil : URL(string: trimmed),
@@ -111,27 +121,25 @@ final class AppModel: ObservableObject {
     /// get a public URL after it is uploaded to the user's object storage.
     func post() {
         guard canPost else { return }
-        let draft = self.draft
-        isPosting = true
-        outcomes = Dictionary(uniqueKeysWithValues: draft.targets.map { ($0, OutcomeState.sending) })
+        var draft = self.draft
+        draft.targets = session.begin()
         let apiTargets = draft.targets.subtracting([.x])
         let publishers = credentials.configuredAPIPublishers()
         let storage = credentials.objectStorage
 
-        Task {
+        Task { [draft] in
             var image: Data?
             if let file = draft.attachment {
                 do {
                     image = try await Task.detached { try ImageEncoding.jpeg(from: file) }.value
                 } catch {
-                    for service in draft.targets { outcomes[service] = .failed("Could not read the image file") }
-                    finishIfDone()
+                    for service in draft.targets { finish(service, .failed("Could not read the image file")) }
                     return
                 }
             }
             if draft.targets.contains(.x) { pendingXPost = PendingXPost(text: draft.text, image: image) }
 
-            guard !apiTargets.isEmpty else { finishIfDone(); return }
+            guard !apiTargets.isEmpty else { return }
             var apiDraft = draft
             apiDraft.targets = apiTargets
             apiDraft.attachment = nil
@@ -140,19 +148,12 @@ final class AppModel: ObservableObject {
                     apiDraft.imageURL = try await ObjectStorageUploader(config: storage)
                         .upload(image, key: ObjectStorageUploader.attachmentKey(), contentType: "image/jpeg")
                 } catch {
-                    for service in apiTargets { outcomes[service] = .failed("\(error)") }
-                    finishIfDone()
+                    for service in apiTargets { finish(service, .failed("\(error)")) }
                     return
                 }
             }
             let results = await CrossPoster().post(apiDraft, using: publishers)
-            for (service, outcome) in results {
-                switch outcome {
-                case .posted(let receipt): outcomes[service] = .posted(receipt.postID)
-                case .failed(let message): outcomes[service] = .failed(message)
-                }
-            }
-            finishIfDone()
+            for (service, outcome) in results { finish(service, OutcomeState(outcome)) }
         }
     }
 
@@ -198,20 +199,16 @@ final class AppModel: ObservableObject {
     }
 
     func finishXPost(_ state: OutcomeState) {
-        outcomes[.x] = state
+        finish(.x, state)
         pendingXPost = nil
-        finishIfDone()
     }
 
-    private func finishIfDone() {
-        guard !outcomes.values.contains(.sending) else { return }
-        isPosting = false
-        // Clear the draft only when every target succeeded, so a partial failure can be retried.
-        if outcomes.values.allSatisfy({ if case .posted = $0 { return true } else { return false } }) {
-            draftText = ""
-            draftImageURL = ""
-            draftAttachment = nil
-            textBeforeRewrite = nil
-        }
+    /// Clears the draft only when every service it was meant for has it, so the rest can be retried.
+    private func finish(_ service: Service, _ state: OutcomeState) {
+        guard session.finish(service, state) else { return }
+        draftText = ""
+        draftImageURL = ""
+        draftAttachment = nil
+        textBeforeRewrite = nil
     }
 }
