@@ -153,8 +153,6 @@ public struct InstagramPublisher: Publisher {
     }
 }
 
-// MARK: - Publishing a container
-
 extension GraphClient {
     /// How long the container is watched before "not published" is believed: the service may still
     /// be working on a request whose connection was lost.

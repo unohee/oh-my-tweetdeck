@@ -89,7 +89,6 @@ struct ComposerView: View {
             model.draftAttachment = file
             return true
         } isTargeted: { isDropTargeted = $0 }
-        // Locked while sending, so every result belongs to the text and services on screen.
         .disabled(model.isRewriting || model.isPosting)
         .onAppear { editorFocused = true }
         .onChange(of: model.composeFocusRequest) { editorFocused = true }
@@ -109,7 +108,6 @@ private struct StatusLine: View {
         } else if let sending = services(where: { $0 == .sending }).first {
             Label("\(sending.displayName): sending…", systemImage: "arrow.up.circle").foregroundStyle(.secondary)
         } else if !problems.isEmpty {
-            // Before the good news: a service that failed must not hide behind one that worked.
             Label(problems.joined(separator: "  ·  "), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(hasFailure ? .red : .orange).lineLimit(1).textSelection(.enabled).help(problems.joined(separator: "\n"))
         } else if !model.outcomes.isEmpty {

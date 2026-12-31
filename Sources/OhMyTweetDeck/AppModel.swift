@@ -18,14 +18,12 @@ final class AppModel: ObservableObject {
     @Published var rewriteError: String?
     /// Text before the last AI rewrite, for Undo.
     @Published var textBeforeRewrite: String?
-    /// Selected services and the result of each send. Decides what a retry sends.
     @Published private(set) var session = CrossPostSession()
     /// Bumped each time the compose panel is shown so the editor takes focus.
     @Published var composeFocusRequest = 0
     /// Non-nil while the X web composer sheet is shown.
     @Published var pendingXPost: PendingXPost? {
         didSet {
-            // Closed without a result from the sheet: nobody knows whether it went out.
             if oldValue != nil, pendingXPost == nil { finish(.x, .unconfirmed(PublishError.unconfirmed(.x).description)) }
         }
     }
@@ -203,7 +201,6 @@ final class AppModel: ObservableObject {
         pendingXPost = nil
     }
 
-    /// Clears the draft only when every service it was meant for has it, so the rest can be retried.
     private func finish(_ service: Service, _ state: OutcomeState) {
         guard session.finish(service, state) else { return }
         draftText = ""

@@ -66,11 +66,8 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate {
     private var draftPresent = false
     weak var webView: WKWebView?
 
-    /// Seconds / 2 after the click from which a draft still in the composer means x.com refused it.
     private let refusedAfterTicks = 40
 
-    /// What closing the sheet means: after the app pressed Post, the post may be out unless the
-    /// text is still sitting in the composer long after.
     var cancelOutcome: AppModel.OutcomeState {
         let refused = ticksSinceClick > refusedAfterTicks && draftPresent
         if phase == .waiting || refused { return .failed("Cancelled") }
