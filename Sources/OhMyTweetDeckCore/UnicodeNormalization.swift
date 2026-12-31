@@ -102,7 +102,6 @@ enum UnicodeNormalization {
             return classes
         }()
 
-        /// 0 for a character that is no combining mark.
         static func markClass(_ point: UInt32) -> Int { point < 0x300 ? 0 : markClasses[point] ?? 0 }
 
         private static func entries(_ table: String) -> [[UInt32]] {
