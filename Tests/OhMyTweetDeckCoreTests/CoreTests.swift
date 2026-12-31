@@ -233,13 +233,13 @@ func formBody(_ request: URLRequest) -> [String: String] {
         #expect(url.absoluteString.contains("%2B"))
     }
 
-    @Test func draftScriptEscapesAndNormalizesNeedle() {
-        let script = XWebIntent.draftPresentScript(text: "  he said \"hi\"\n</script>  and   more ")
-        #expect(script.contains(#"["he said \"hi\" <\/script> and more"]"#))
+    @Test func composerScriptEscapesTheDraft() {
+        let script = XWebIntent.composerScript(text: "he said \"hi\"\n</script>")
+        #expect(script.contains(#"["he said \"hi\"\n<\/script>"]"#))
     }
 
     @Test func scriptsEmbedSelectorsAsJSON() {
-        #expect(XWebIntent.clickScript.contains(#"[data-testid=\"tweetButton\"]"#))
+        #expect(XWebIntent.pressScript(text: "a").contains(#"[data-testid=\"tweetButton\"]"#))
         #expect(XWebIntent.jsArrayLiteral(["a\"b", "c\nd"]) == #"["a\"b","c\nd"]"#)
     }
 }
