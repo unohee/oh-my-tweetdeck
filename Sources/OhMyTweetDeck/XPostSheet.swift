@@ -40,8 +40,6 @@ struct XPostSheet: View {
     }
 }
 
-/// Drives the x.com intent page: attaches the image, presses the Post button at most once, and
-/// feeds what the page shows and what the person does to `XPostTracker`, which decides the outcome.
 @MainActor
 final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
     @Published var status = "Loading x.com…"
@@ -52,7 +50,6 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate, WK
     /// `OMT_X_DRYRUN=1`: drive the page (text, attachment) but never press Post. For testing
     /// against the live site without publishing anything.
     let dryRun = ProcessInfo.processInfo.environment["OMT_X_DRYRUN"] == "1"
-    /// Isolated from the page: the page cannot see or fake what is reported here.
     static let world = WKContentWorld.world(name: "omt-post")
     private enum AttachState { case none, pending, injected, ready }
     private var attach = AttachState.none
@@ -147,9 +144,8 @@ final class XComposeDriver: NSObject, ObservableObject, WKNavigationDelegate, WK
         case .press:
             status = "Sending…"
             webView.evaluateJavaScript(XWebIntent.pressScript(text: text), in: nil, in: Self.world) { [weak self] result in
-                // An error means the page moved on under the script, maybe because the press worked.
-                let didPress = (try? result.get()).map { $0 as? Bool == true } ?? true
-                Task { @MainActor in self?.tracker.pressed(didPress) }
+                let mayHavePressed = (try? result.get()).map { $0 as? Bool == true } ?? true
+                Task { @MainActor in self?.tracker.pressed(mayHavePressed) }
             }
         case .posted: finish()
         case .sending: status = "Sending…"

@@ -254,8 +254,6 @@ public enum XWebIntent {
         """
     }
 
-    /// `look()` and `button()` for the scripts above. Texts are compared by their letters and digits,
-    /// because an editor may render spaces, line breaks and emoji its own way.
     private static func composerHelpers(text: String) -> String {
         """
         const sels = \(jsArrayLiteral(sendButtonSelectors));

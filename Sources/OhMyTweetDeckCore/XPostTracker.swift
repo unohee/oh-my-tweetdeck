@@ -51,16 +51,11 @@ public struct XPostTracker: Equatable, Sendable {
 
     private enum Phase { case waiting, pressing, pressed, posted }
     private var phase = Phase.waiting
-    /// The last readable look at the page.
-    private var composer: Composer?
+    private var lastComposer: Composer?
     private var wasSeen = false
     private var goneStreak = 0
-    /// Looks since the last press of Post, or since a click while no Post button could be found.
-    private var looksSincePress: Int?
-    /// Since the last press the person did something that can explain why the draft left, or that
-    /// may itself have been a press.
-    private var actedElsewhere = false
-    /// The person did something else in the page at least once, so the text may no longer be the draft's.
+    private var looksSincePossiblePress: Int?
+    private var mayHaveLeftOtherwise = false
     private var mayBeEdited = false
 
     /// Looks in a row without the draft before it counts as gone: a page re-rendering is not a send.
@@ -71,7 +66,7 @@ public struct XPostTracker: Equatable, Sendable {
     public init() {}
 
     private var isInComposer: Bool {
-        guard let composer else { return false }
+        guard let composer = lastComposer else { return false }
         return composer.hasDraft || (mayBeEdited && composer.hasContent)
     }
 
@@ -81,26 +76,26 @@ public struct XPostTracker: Equatable, Sendable {
         guard phase != .posted else { return .posted }
         guard phase != .pressing else { return .sending }
         guard let page else { return phase == .pressed ? .sending : .loading }
-        if let count = looksSincePress { looksSincePress = count + 1 }
-        composer = page
+        if let count = looksSincePossiblePress { looksSincePossiblePress = count + 1 }
+        lastComposer = page
         if isInComposer {
             wasSeen = true
             goneStreak = 0
         } else if wasSeen {
             goneStreak += 1
             guard goneStreak >= Self.looksUntilGone else { return phase == .pressed ? .sending : .loading }
-            if actedElsewhere { return .unclear }
+            if mayHaveLeftOtherwise { return .unclear }
             guard phase == .pressed else { return .loading }
             phase = .posted
             return .posted
         }
-        if phase == .pressed { return (looksSincePress ?? 0) > Self.looksUntilRefused ? .refused : .sending }
+        if phase == .pressed { return (looksSincePossiblePress ?? 0) > Self.looksUntilRefused ? .refused : .sending }
         switch page.button {
         case .missing: return .loading
         case .disabled: return .disabled
         case .ready:
             guard page.isDraft else { return .otherText }
-            guard canPress, looksSincePress == nil else { return .pressByHand }
+            guard canPress, looksSincePossiblePress == nil else { return .pressByHand }
             phase = .pressing
             return .press
         }
@@ -118,20 +113,17 @@ public struct XPostTracker: Equatable, Sendable {
         switch act {
         case .post: startWatching()
         case .other:
-            // Before a press nothing can have been sent, unless the draft was there with no Post
-            // button to recognise: then this may have been a press.
-            let mayBePress = phase == .waiting && isInComposer && composer?.button == .missing
+            let mayBePress = phase == .waiting && isInComposer && lastComposer?.button == .missing
             mayBeEdited = true
-            if mayBePress { looksSincePress = 0 }
-            if mayBePress || phase != .waiting { actedElsewhere = true }
+            if mayBePress { looksSincePossiblePress = 0 }
+            if mayBePress || phase != .waiting { mayHaveLeftOtherwise = true }
         }
     }
 
     private mutating func startWatching() {
-        // The app's own press is still being answered: it stays the one that counts.
         if phase != .pressing { phase = .pressed }
-        looksSincePress = 0
-        actedElsewhere = false
+        looksSincePossiblePress = 0
+        mayHaveLeftOtherwise = false
     }
 
     /// The outcome when the sheet is closed now.
@@ -142,8 +134,8 @@ public struct XPostTracker: Equatable, Sendable {
         case .posted: return .posted(nil)
         case .pressing: return unconfirmed
         case .pressed, .waiting:
-            if !isInComposer { return phase == .pressed || actedElsewhere ? unconfirmed : cancelled }
-            guard let looks = looksSincePress else { return cancelled }
+            if !isInComposer { return phase == .pressed || mayHaveLeftOtherwise ? unconfirmed : cancelled }
+            guard let looks = looksSincePossiblePress else { return cancelled }
             return looks > Self.looksUntilRefused ? cancelled : unconfirmed
         }
     }
