@@ -190,6 +190,41 @@ private struct Seeded: RandomNumberGenerator {
         #expect(try files(store.fileURL) == ["filters.json", "filters.original-1.json"])
     }
 
+    /// Every way to lose, add or change one character of a list.
+    @Test func oneWrongCharacterCostsOnlyItsOwnEntry() throws {
+        let rules = FilterRules(allowedHandles: ["a1", "a2"], blockedHandles: ["b1", "b2"], handlePatterns: ["p1"],
+                                keywords: ["k1", "k2"], hookPhrases: ["h1"], clef: ClefSettings(avoid: "c1"))
+        let store = try store("")
+        try FileManager.default.removeItem(at: store.fileURL)
+        try store.save(rules)
+        let whole = Array(try Data(contentsOf: store.fileURL))
+        let entries = ["a1", "a2", "b1", "b2", "p1", "k1", "k2", "h1", "c1"].map { entry -> (String, Range<Int>) in
+            let quoted = Array("\"\(entry)\"".utf8)
+            let start = whole.indices.first { whole[$0...].starts(with: quoted) }!
+            return (entry, start..<start + quoted.count)
+        }
+        var lost: [String] = []
+        for at in whole.indices {
+            var damaged = [whole]
+            damaged[0].remove(at: at)
+            for mark in "[]{}\",:\\ x\n".utf8 {
+                damaged.append(whole)
+                damaged[damaged.count - 1].insert(mark, at: at)
+                damaged.append(whole)
+                damaged[damaged.count - 1][at] = mark
+            }
+            for bytes in damaged {
+                let read = FilterRuleStore.read(Data(bytes))
+                let found = ["a": read.allowedHandles, "b": read.blockedHandles, "p": read.handlePatterns,
+                             "k": read.keywords, "h": read.hookPhrases, "c": [read.clef.avoid]]
+                for (entry, range) in entries where !range.contains(at) && !found[String(entry.prefix(1))]!.contains(entry) {
+                    lost.append("\(entry) in \(String(decoding: bytes[max(0, at - 20)..<min(bytes.count, at + 20)], as: UTF8.self))")
+                }
+            }
+        }
+        #expect(lost.isEmpty, "\(lost.count) lost, such as \(lost.prefix(5))")
+    }
+
     @Test func aDamagedOneLineFileMixesNoLists() throws {
         let rules = try store("{\"allowedHandles\":[\"a\"],\"blockedHandles\":[\"b\"],\"keywords\":[\"k\"").load()
         #expect(rules.allowedHandles == ["a"] && rules.blockedHandles == ["b"] && rules.keywords == ["k"])

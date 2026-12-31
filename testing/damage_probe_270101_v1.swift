@@ -61,14 +61,22 @@ let places = names.map { name -> Range<Int> in
     return at..<at + quoted.count
 }
 var kept = 0, withoutOriginal = 0
-for i in 0..<5000 {
-    let at = Int.random(in: 0..<rules.count, using: &random)
+let marks = Array("[]{}\",:\\ x\n".utf8)
+var damages: [(at: Int, bytes: [UInt8])] = []
+for at in rules.indices {
     var bytes = rules
-    switch i % 3 {
-    case 0: bytes[at] = UInt8.random(in: 0x20...0x7E, using: &random)
-    case 1: bytes.remove(at: at)
-    default: bytes.insert("[]{}\",:\\ x".utf8.randomElement(using: &random)!, at: at)
+    bytes.remove(at: at)
+    damages.append((at, bytes))
+    for mark in marks {
+        bytes = rules
+        bytes.insert(mark, at: at)
+        damages.append((at, bytes))
+        bytes = rules
+        bytes[at] = mark
+        damages.append((at, bytes))
     }
+}
+for (at, bytes) in damages {
     try Data(bytes).write(to: filterStore.fileURL)
     let l = filterStore.load()
     let survivors = [Set(l.allowedHandles), Set(l.blockedHandles), Set(l.keywords), [l.clef.avoid]]
@@ -80,5 +88,17 @@ for i in 0..<5000 {
     for copy in copies { try FileManager.default.removeItem(at: copy) }
     if CommandLine.arguments.count > 1 { print("  ", String(decoding: bytes[max(0, at - 25)..<min(bytes.count, at + 25)], as: UTF8.self).debugDescription) }
 }
-print("damage: \(k + kept)/\(n + 5000) files kept every untouched entry (filters.json \(kept)/5000, \(withoutOriginal) of the rest without a copy of the original)")
-exit(k + kept == n + 5000 ? 0 : 1)
+var twice = 0, mixed = 0
+for _ in 0..<5000 {
+    var bytes = rules
+    let hits = [Int.random(in: 0..<rules.count, using: &random), Int.random(in: 0..<rules.count, using: &random)].sorted()
+    for at in hits { bytes[at] = marks.randomElement(using: &random)! }
+    try Data(bytes).write(to: filterStore.fileURL)
+    let l = filterStore.load()
+    let survivors = [Set(l.allowedHandles), Set(l.blockedHandles), Set(l.keywords), [l.clef.avoid]]
+    if places.indices.allSatisfy({ p in hits.contains(where: places[p].contains) || survivors[p / 4].contains(names[p]) }) { twice += 1 }
+    if !Set(l.allowedHandles).isDisjoint(with: names[4...]) || !Set(l.blockedHandles).isDisjoint(with: names[..<4]) { mixed += 1 }
+}
+print("  two damages at once: \(twice)/5000 kept every untouched entry, \(mixed) mixed the allow and block lists")
+print("damage: \(k + kept)/\(n + damages.count) files kept every untouched entry (filters.json \(kept)/\(damages.count), \(withoutOriginal) of the rest without a copy of the original)")
+exit(k + kept == n + damages.count ? 0 : 1)

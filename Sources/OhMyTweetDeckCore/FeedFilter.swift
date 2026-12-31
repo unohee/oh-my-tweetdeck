@@ -177,7 +177,7 @@ public struct FilterRuleStore: Sendable {
         try SavedFile.save(rules, to: fileURL, read: Self.read)
     }
 
-    private static func read(_ data: Data) -> FilterRules {
+    static func read(_ data: Data) -> FilterRules {
         let isWhole = (try? JSONSerialization.jsonObject(with: data)) != nil
         var json = SavedFile.json(data) as? [String: Any] ?? [:]
         json.merge(FilterLines(data).json) { read, line in

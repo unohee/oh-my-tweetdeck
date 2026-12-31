@@ -2,27 +2,34 @@ import Foundation
 
 struct FilterLines {
     private static let lists = ["allowedHandles", "blockedHandles", "handlePatterns", "keywords", "hookPhrases"]
-    private static let clefValues = ["avoid", "baseURL", "enabled", "threshold", "want"]
+    private static let clefValues = ["avoid", "baseURL", "threshold", "want"]
 
     private(set) var json: [String: Any] = [:]
     private var strings: [String: [String]] = [:]
     private var clef: [String: Any] = [:]
 
     init(_ data: Data) {
-        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+        let lines = Self.rejoined(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
         guard lines.allSatisfy({ line in Self.lists.filter { line.contains("\"\($0)\"") }.count < 2 }) else { return }
         var list: String?
         for line in lines {
             let (texts, rest) = Self.split(line)
             let ending = rest.trimmingCharacters(in: .whitespaces)
-            let isDeep = line.hasPrefix("   ")
+            let isDeep = line.prefix(4).filter { $0 == " " }.count >= 3
             if rest.contains(where: { ":[{".contains($0) }),
                let (name, value) = named(line, among: Self.lists.filter { strings[$0] == nil }) {
                 list = name
                 strings[name] = Self.split(value).texts
-            } else if line.contains(":"), list == nil || (!isDeep && ending.last.map("[{:".contains) == true) {
+            } else if rest.contains(":"), let (name, value) = named(line, among: Self.clefValues) {
                 list = nil
-                readValue(line, nested: isDeep)
+                clef[name] = Self.scalar(value)
+            } else if list == nil || (!isDeep && ending.last.map("[{:".contains) == true) {
+                list = nil
+                if let (name, value) = named(line, among: Self.clefValues) {
+                    clef[name] = Self.scalar(value)
+                } else if let (name, value) = named(line, among: ["enabled"]) {
+                    if isDeep { clef[name] = Self.scalar(value) } else { json[name] = Self.scalar(value) }
+                }
             } else if texts.isEmpty, ending == "]" || ending == "]," {
                 list = nil
             } else if let list {
@@ -33,25 +40,40 @@ struct FilterLines {
         if !clef.isEmpty { json["clef"] = clef }
     }
 
-    private mutating func readValue(_ line: String, nested: Bool) {
-        guard let (name, text) = named(line, among: nested ? Self.clefValues : ["enabled"]) else { return }
+    private static func rejoined(_ lines: [String]) -> [String] {
+        lines.reduce(into: []) { whole, line in
+            let isOwnLine = line.hasPrefix("  ") || line.hasPrefix("{") || line.hasPrefix("}")
+            if isOwnLine || whole.isEmpty { whole.append(line) } else { whole[whole.count - 1] += line }
+        }
+    }
+
+    private static func scalar(_ text: String) -> Any? {
         let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " ,:\r"))
-        guard let value = (try? JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: .fragmentsAllowed))
-                ?? Self.split(trimmed).texts.first,
-              (value as? NSNumber)?.doubleValue.isFinite != false else { return }
-        if nested { clef[name] = value } else { json[name] = value }
+        guard let value = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: .fragmentsAllowed) else {
+            return split(trimmed).texts.first
+        }
+        return (value as? NSNumber)?.doubleValue.isFinite == false ? nil : value
     }
 
     private func named(_ line: String, among names: [String]) -> (name: String, value: String)? {
-        for mark in line.indices where ":[{".contains(line[mark]) {
-            if let name = name(String(line[..<mark]), among: names) { return (name, String(line[mark...])) }
+        var best: (name: String, value: String)?
+        var quotes = 0
+        for i in line.indices {
+            if line[i] == "\"" { quotes += 1 }
+            if quotes > 2, best != nil { break }
+            guard ":[{".contains(line[i]), let name = name(String(line[..<i]), among: names) else { continue }
+            best = (name, String(line[i...]))
         }
-        return nil
+        if best == nil, let first = Self.split(line).texts.first, let end = line.range(of: "\"\(first)\""),
+           let name = name(first, among: names) {
+            best = (name, String(line[end.upperBound...]))
+        }
+        return best
     }
 
     private func name(_ text: String, among names: [String]) -> String? {
         let letters = text.filter { $0.isASCII && $0.isLetter }
-        return names.first { $0 == letters } ?? names.first { Self.isOneEditApart(Array($0), Array(letters)) }
+        return names.first(where: letters.hasSuffix) ?? names.first { Self.isOneEditApart(Array($0), Array(letters)) }
     }
 
     private static func isOneEditApart(_ a: [Character], _ b: [Character]) -> Bool {
