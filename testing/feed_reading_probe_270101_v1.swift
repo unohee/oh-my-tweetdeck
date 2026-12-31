@@ -1,7 +1,7 @@
 // Created: 2027-01-01
-// Purpose: What the Threads filter does with posts it cannot read: eight broken markups on a fresh page, in a reused node, beside a readable post and after it recovers, and handles whose link holds a stray %.
+// Purpose: What the Threads filter does with posts it cannot read: eight broken markups on a fresh page, in a reused node, beside a readable post and after it recovers, handles whose link holds a stray %, and posts whose link reads but whose text does not.
 // Dependencies: WebKit, the sources run_app_probe.sh adds; simulated www.threads.com pages, no network, no cookies, no keychain
-// Test Status: manual, about 20 s
+// Test Status: manual, about 20 s; 45/48, the three textless markups are a known gap
 // Usage: testing/run_app_probe.sh testing/feed_reading_probe_270101_v1.swift
 import AppKit
 import OhMyTweetDeckCore
@@ -22,6 +22,10 @@ let unreadable = [
     ("no link", "<time>3h</time><p>\(spam)</p>"), ("/p/ address", link("/@walker/p/X1")), ("/t/ address", link("/t/X1")),
     ("no handle", link("/post/X1")), ("no id", link("/@walker/post/")), ("another site's address", link("https://example.com/post/X1")),
     ("nothing in it", ""), ("button for a link", "<button data-href=\"/@walker/post/X1\"><time>3h</time></button><p>\(spam)</p>"),
+]
+let textless = [
+    ("text in a span without dir", "<span>a giveaway today</span>"), ("text in a div", "<div dir=\"auto\">a giveaway today</div>"),
+    ("text in a paragraph", "a giveaway today"),
 ]
 
 @MainActor final class Page: NSObject, WKNavigationDelegate {
@@ -114,6 +118,16 @@ let unreadable = [
         await expect(page, handle == "50%off" ? "xxo active" : "oxo active", "handle \(handle)")
         page.close()
     }
+    for (name, body) in textless {
+        let page = Page()
+        await page.load([post("walker", "C1", body), post("runner", "C2", body)])
+        await expect(page, "oo inactive", name)
+        page.close()
+    }
+    let pictures = Page()
+    await pictures.load([post("walker", "D1", "<img alt=\"\">"), post("runner", "D2", "<img alt=\"\">")])
+    await expect(pictures, "oo active", "posts of only a picture")
+    pictures.close()
     for folder in Page.folders { try? FileManager.default.removeItem(at: folder) }
     print("posts the filter cannot read: \(right)/\(total) states right")
     exit(right == total ? 0 : 1)
