@@ -254,10 +254,10 @@ struct FilterBadge: View {
             return ("line.3.horizontal.decrease.circle", .secondary.opacity(0.5), "Feed filter is off")
         }
         if s.status == "inactive" {
-            return ("exclamationmark.triangle", .orange, "Feed filter found no posts on this page (Threads layout may have changed); nothing is hidden")
+            return ("exclamationmark.triangle", .orange, "Feed filter found no post text it can read on this page (Threads layout may have changed); posts you want hidden may show")
         }
         if filter.rules.clef.enabled, filter.clefOnline == false {
-            return ("line.3.horizontal.decrease.circle.fill", .orange, "\(s.hidden) hidden · Clef server offline, rules only")
+            return ("line.3.horizontal.decrease.circle.fill", .orange, "\(s.hidden) hidden · no usable answer from the Clef server, rules only")
         }
         if s.status == "paused" {
             return ("line.3.horizontal.decrease.circle", .secondary, "Not filtering profiles or single posts")

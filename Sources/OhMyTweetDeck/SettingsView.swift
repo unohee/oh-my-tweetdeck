@@ -215,7 +215,7 @@ struct SettingsView: View {
                         .font(.callout).frame(width: 170, alignment: .leading)
                     Slider(value: $filterDraft.clef.threshold, in: 0.5...0.95, step: 0.05)
                 }
-                Text(clefMessage ?? "Post text goes only to this server. Start it from ~/dev/clef-flash (clef_mlx.py serve --port 8765). When it is down, only the rules apply.")
+                Text(clefMessage ?? "Post text goes only to this server. Start it from ~/dev/clef-flash (clef_mlx.py serve --port 8765). When it is down or its answer is not usable, only the rules apply.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -225,7 +225,7 @@ struct SettingsView: View {
         guard filterDraft.clef.enabled else { return .none("Off") }
         switch model.feedFilter.clefOnline {
         case .some(true): return .good("Online")
-        case .some(false): return .warn("Offline")
+        case .some(false): return .warn("No usable answer")
         case .none: return .info("On")
         }
     }

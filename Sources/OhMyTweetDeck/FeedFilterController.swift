@@ -7,7 +7,6 @@ private let log = Logger(subsystem: "dev.unohee.OhMyTweetDeck", category: "FeedF
 
 /// Per-column state shown in the column header.
 struct ColumnFilterState: Equatable {
-    /// `active` (posts found), `inactive` (no post selector matched), `paused` (profile/permalink page).
     var status = "loading"
     var hidden = 0
 }
@@ -31,7 +30,6 @@ final class FeedFilterController: ObservableObject {
     static let queueLimit = 50
 
     @Published private(set) var columns: [UUID: ColumnFilterState] = [:]
-    /// nil: not checked or model stage off; false: the last request failed.
     @Published private(set) var clefOnline: Bool?
     @Published var rules: FilterRules {
         didSet {
@@ -130,6 +128,8 @@ final class FeedFilterController: ObservableObject {
                 cache.set(post.cacheKey, verdict)
                 hides.append(Self.payload(post, reason: reason))
                 hiddenIDs[column, default: []].insert(post.id)
+            case .show where post.text.isEmpty, .needsModel where post.text.isEmpty:
+                break
             case .show:
                 cache.set(post.cacheKey, verdict)
             case .needsModel:
@@ -179,14 +179,6 @@ final class FeedFilterController: ObservableObject {
                 send([Self.payload(item.post, reason: reason)], to: item.column)
             }
         }
-    }
-
-    /// `GET /health` of the configured Clef server.
-    func checkClef() async -> Bool {
-        let ok = await ClefClassifier(settings: rules.clef).health()
-        clefOnline = ok
-        if ok { clefRetryAt = .distantPast }
-        return ok
     }
 
     // MARK: To the page
