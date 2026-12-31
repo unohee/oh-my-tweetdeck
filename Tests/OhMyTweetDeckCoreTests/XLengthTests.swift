@@ -40,6 +40,23 @@ import Testing
         #expect(TextMetrics.length(of: "\u{AC00}\u{11A8}", for: .x) == 2)
     }
 
+    /// U+05C9 is a mark since Unicode 18, which macOS 26 does not know: its own NFC leaves "i" and
+    /// U+030C apart here.
+    @Test func composesAroundMarksNewerThanTheSystem() {
+        #expect(UnicodeNormalization.composed("i\u{5C9}\u{30C}").unicodeScalars.map(\.value) == [0x1D0, 0x5C9])
+        #expect(TextMetrics.length(of: "i\u{5C9}\u{30C}", for: .x) == 2)
+    }
+
+    @Test func keepsTheOrderOfMarksThatBlockEachOther() {
+        let texts: [(String, [UInt32])] = [
+            ("a\u{301}\u{323}", [0x1EA1, 0x301]), ("a\u{300}\u{301}", [0xE0, 0x301]), ("\u{344}", [0x308, 0x301]),
+            ("\u{D55C}\u{11A8}", [0xD55C, 0x11A8]), ("\u{AC00}\u{302}\u{11A8}", [0xAC00, 0x302, 0x11A8]), ("\u{958}", [0x915, 0x93C]),
+        ]
+        for (text, points) in texts {
+            #expect(UnicodeNormalization.composed(text).unicodeScalars.map(\.value) == points)
+        }
+    }
+
     /// The composer counts on every keystroke; a pattern that backtracks would take minutes here.
     @Test func longDraftsWithoutSpacesStayFast() {
         let start = ContinuousClock.now

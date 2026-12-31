@@ -3,7 +3,7 @@
 // Dependencies: node, twitter_text_270101_v1.js and the directory it needs, the Core sources named below
 // Test Status: manual; exits 0 when every length agrees
 // Usage: d=$(mktemp -d) && cp testing/x_length_fuzz_270101_v1.swift $d/main.swift && C=Sources/OhMyTweetDeckCore &&
-//        swiftc -O $d/main.swift $C/TextMetrics.swift $C/XTextLength.swift $C/TwitterTextTables.swift $C/Service.swift -o $d/fuzz
+//        swiftc -O $d/main.swift $C/TextMetrics.swift $C/XTextLength.swift $C/TwitterTextTables.swift $C/UnicodeNorm*.swift $C/Service.swift -o $d/fuzz
 //        $d/fuzz <directory with node_modules> <texts per process> <first seed>
 //        $d/fuzz <directory with node_modules> characters   (every character of planes 0 to 3 in 8 places)
 //        $d/fuzz time

@@ -9,9 +9,7 @@ import Foundation
 /// (http://www.apache.org/licenses/LICENSE-2.0), changed as described above.
 enum XTextLength {
     static func of(_ text: String) -> Int {
-        // Foundation's own NFC leaves a Hangul syllable and a final consonant after it apart.
-        let normalized = text.applyingTransform(StringTransform("Any-NFC"), reverse: false)
-            ?? text.precomposedStringWithCanonicalMapping
+        let normalized = UnicodeNormalization.composed(text)
         let units = Array(normalized.utf16)
         let urls = Dictionary(XURLScanner(units).urls(), uniquingKeysWith: { _, last in last })
         let emoji = emojiLengths(in: normalized)
