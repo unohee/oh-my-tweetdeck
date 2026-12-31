@@ -42,12 +42,26 @@ public enum AutoRefresh {
         public var playing: Bool
         /// A modal dialog (composer, photo viewer, menu sheet) is open.
         public var modal: Bool
+        /// An editor holds unsent text, which a reload would lose. Unlike `editing`, focus alone
+        /// does not count.
+        public var draft: Bool
 
-        public init(scrollTop: Double = 0, editing: Bool = false, playing: Bool = false, modal: Bool = false) {
+        public init(scrollTop: Double = 0, editing: Bool = false, playing: Bool = false, modal: Bool = false,
+                    draft: Bool = false) {
             self.scrollTop = scrollTop
             self.editing = editing
             self.playing = playing
             self.modal = modal
+            self.draft = draft
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            scrollTop = try c.decode(Double.self, forKey: .scrollTop)
+            editing = try c.decode(Bool.self, forKey: .editing)
+            playing = try c.decode(Bool.self, forKey: .playing)
+            modal = try c.decode(Bool.self, forKey: .modal)
+            draft = try c.decodeIfPresent(Bool.self, forKey: .draft) ?? false
         }
 
         /// Decodes the JSON string the probe script returns; nil when it is not one.
@@ -78,6 +92,10 @@ public enum AutoRefresh {
         return .refresh
     }
 
+    /// Whether "Refresh all" reloads a column. The user asked for it, so only unsent text stops it;
+    /// a page that cannot be probed is reloaded, since it may be the broken one.
+    public static func allowsManualRefresh(_ page: PageState?) -> Bool { !(page?.draft ?? false) }
+
     /// True when `url` is the column's home page. Paths compare without a trailing slash;
     /// the query counts only when the home URL has one (a search column), so tracking
     /// parameters a site appends do not stop the refresh.
@@ -107,7 +125,7 @@ public enum AutoRefresh {
       const modal = !!document.querySelector('[aria-modal="true"], dialog[open]');
       // `why` is for debug logs only; PageState ignores it.
       const why = (focused ? 'focus ' + tag(a) + ' ' : '') + (drafts ? 'draft ' + tag(draft) : '');
-      return JSON.stringify({ scrollTop, editing: focused || drafts, playing, modal, why });
+      return JSON.stringify({ scrollTop, editing: focused || drafts, draft: drafts, playing, modal, why });
     })()
     """
 }

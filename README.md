@@ -119,9 +119,15 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
 - **Auto-refresh**: toolbar clock menu → Off, or every 1/2/5/10/15 min (default 5). A column
   reloads only when it is idle: on its home page, near the top, nothing typed or focused, no
   dialog open and nothing playing with sound. A busy column is checked again 30 s later.
-  "Refresh all now" in the same menu reloads every column at once, skipping those checks. For a quick test:
+  For a quick test:
   `build/OhMyTweetDeck.app/Contents/MacOS/OhMyTweetDeck -autoRefreshSeconds 60`; decisions are
   logged under the `auto-refresh` category (`log stream --level debug --predicate 'category == "auto-refresh"'`).
+- **Refresh now**: ⌘R or the toolbar ↻ button reloads every column, even one that is scrolled or
+  playing. Only a column holding unsent text is left alone, and its reload button turns orange. The
+  button in a column header reloads that column without asking; it shows a spinner while loading,
+  turns orange when a load failed, and its tooltip has the time of the last update.
+- **Links**: links to other sites open in your default browser, including the ones Threads,
+  Instagram and YouTube wrap in their own redirect address. Posts and profiles open in the column.
 - **Compose** (⌘N toggles, ⌘↩ posts): pick targets; each shows its remaining length in that
   service's own counting (X weighted: CJK/emoji = 2, URL = 23; Threads: emoji = UTF-8 bytes).
 - **Accounts…** (⌘,): Threads and Instagram credentials.
@@ -161,6 +167,7 @@ header shows a warning.
 Sources/OhMyTweetDeckCore/   UI-free logic, unit-tested
   Service.swift              services, origins, feed presets, limits
   Column.swift               column model + JSON store
+  LinkPolicy.swift           column or browser: where a link opens
   TextMetrics.swift          per-service length counting
   PostDraft.swift            draft + per-service validation
   HTTP.swift                 transport seam + Graph API client
@@ -173,7 +180,7 @@ scripts/notarize.sh          notarizes, staples and zips the Developer ID build
 scripts/release.sh           publishes the GitHub Release for the Info.plist version
 ```
 
-## Status and limits (v0.2)
+## Status and limits (v0.3)
 
 - X posting drives x.com's page. The send-button selectors (`data-testid="tweetButton"`)
   come from x.com's DOM and can change. If the button is not found, the sheet asks you to
