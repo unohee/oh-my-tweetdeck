@@ -123,9 +123,10 @@ public struct LinkFollower: Sendable {
             if origin == .signIn { return nil }
             if isClick { return destination }
             guard origin == .deckPage || LinkPolicy.isRedirector(url) else { return nil }
-            // A page may redirect twice, by script and by meta refresh in case scripts are off.
+            // A page may redirect twice, by script and by meta refresh in case scripts are off, or
+            // keep trying because it never got away.
+            defer { redirected = (destination, now) }
             if let last = redirected, last.to == destination, now.timeIntervalSince(last.at) < 5 { return .ignore }
-            redirected = (destination, now)
             return destination
         }
         // WebKit starts no load for a link within the page, so the page stays what it was.

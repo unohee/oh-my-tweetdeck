@@ -208,8 +208,8 @@ import Testing
         var follower = LinkFollower()
         follower.settled(on: page)
         #expect(hop(&follower, outside) == .browser(outside))
-        #expect(hop(&follower, outside, after: 1) == .ignore)
-        #expect(hop(&follower, outside, isClick: true, after: 2) == .browser(outside))
+        for retry in stride(from: 1.0, through: 20, by: 1) { #expect(hop(&follower, outside, after: retry) == .ignore) }
+        #expect(hop(&follower, outside, isClick: true, after: 21) == .browser(outside))
         #expect(hop(&follower, outside, after: 3600) == .browser(outside))
         #expect(hop(&follower, about) == nil)
     }

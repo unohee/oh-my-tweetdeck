@@ -39,22 +39,25 @@ let pages: [(name: String, html: String)] = [
         window.orderBack(nil)
     }
     func run() async {
-        var right = 0, total = 0
+        var right = 0, total = 0, back = 0, away = 0
         for page in pages { for next in Service.allCases {
             service = next; opened = 0; follower = LinkFollower()
             newColumn()
+            web.loadSimulatedRequest(URLRequest(url: service.origin.appending(path: "feed")), responseHTML: "feed")
+            try? await Task.sleep(for: .seconds(0.5))
             if !page.name.contains("not reached") { follower.willLoadLink() }
             let signIn = page.name.contains("sign-in")
             let address = signIn ? URL(string: "https://accounts.google.com/leaving")! : service.origin.appending(path: "leaving")
             web.loadSimulatedRequest(URLRequest(url: address), responseHTML: page.html)
             if page.name.contains("clicked elsewhere") { try? await Task.sleep(for: .seconds(1)); click() }
             let isButton = page.html == button
+            defer { if !signIn { away += 1; if web.url?.path == "/feed" { back += 1 } } }
             try? await Task.sleep(for: .seconds(page.name.hasSuffix("15") ? 20 : page.name.contains("5") ? 8 : 2.5))
             if isButton { click(); try? await Task.sleep(for: .seconds(2.5)) }
             total += 1
             if opened == (signIn ? 0 : 1), (web.url?.host == "example.com") == signIn { right += 1 } else { print("  \(next) \(page.name): opened \(opened) times, column \(web.url?.absoluteString ?? "-")") }
         } }
-        print("client redirects: \(right)/\(total) ended in the right place")
+        print("client redirects: \(right)/\(total) ended in the right place, \(back)/\(away) brought the column back to its feed")
         exit(right == total ? 0 : 1)
     }
     func click() {
