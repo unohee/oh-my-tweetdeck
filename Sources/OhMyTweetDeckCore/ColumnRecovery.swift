@@ -15,11 +15,8 @@ public struct ColumnRecovery: Equatable, Sendable {
         case loadIsOverdue
     }
 
-    /// A page this many ticks without an answer is stuck.
     public static let ticksUntilStuck = 4
-    /// A load this many ticks old no longer blocks the refresh.
     public static let ticksUntilOverdue = 4
-    /// A page this many ticks without trouble is well again.
     public static let ticksUntilWell = 4
     public static let longestWait = 10
 

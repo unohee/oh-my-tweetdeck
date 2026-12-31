@@ -123,9 +123,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
-    /// Reloads the page a column shows, or was opening when its web process died: `url` is nil then,
-    /// and the history holds only pages that were shown. A first load that failed leaves no history,
-    /// and reload() would then do nothing, so such a column loads its home page.
+    /// WebKit clears `url` when the web process dies, its history holds only pages that were shown,
+    /// and reload() does nothing without a history.
     private func refresh(_ view: WKWebView, id: UUID) {
         if recovery[id]?.isSilent == true { return rebuild(id) }
         links[id] = nil
@@ -146,9 +145,8 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         if new.backForwardList.currentItem == nil { refresh(new, id: id) }
     }
 
-    /// Swaps in a new web view for a stuck one. Measured 2027-01-01 on macOS 26.5: while a page script
-    /// never returns, reload(), load() and stopLoading() all do nothing, and the page's process exits
-    /// once its view is gone.
+    /// Measured 2027-01-01 on macOS 26.5: while a page script never returns, reload(), load() and
+    /// stopLoading() all do nothing, and the page's process exits once its view is gone.
     private func replaceView(_ id: UUID) -> WKWebView? {
         guard let old = views[id], let service = services[id] else { return nil }
         old.navigationDelegate = nil
@@ -191,8 +189,6 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             }
         }
     }
-
-    // MARK: Recovery
 
     private func tick() {
         guard cookiesReady else { return }
