@@ -229,7 +229,6 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        // New windows (no target frame) are handled by createWebViewWith.
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url,
               let id = id(of: webView), let service = services[id] else { return decisionHandler(.allow) }
         let isClick = navigationAction.navigationType == .linkActivated

@@ -52,7 +52,6 @@ public enum LinkPolicy {
         let addresses = items.compactMap { item in
             item.value.flatMap(URL.init(string:)).flatMap { isWeb($0) && $0.host != nil ? (name: item.name, url: $0) : nil }
         }
-        // Another parameter may carry an address too (a referrer), so the usual names go first.
         let target = (addresses.first { ["u", "url", "q"].contains($0.name) } ?? addresses.first)?.url
         return target.flatMap { !matches($0, deckHosts) || isRedirector($0) ? $0 : nil }
     }
@@ -123,8 +122,6 @@ public struct LinkFollower: Sendable {
             if origin == .signIn { return nil }
             if isClick { return destination }
             guard origin == .deckPage || LinkPolicy.isRedirector(url) else { return nil }
-            // A page may redirect twice, by script and by meta refresh in case scripts are off, or
-            // keep trying because it never got away.
             defer { redirected = (destination, now) }
             if let last = redirected, last.to == destination, now.timeIntervalSince(last.at) < 5 { return .ignore }
             return destination

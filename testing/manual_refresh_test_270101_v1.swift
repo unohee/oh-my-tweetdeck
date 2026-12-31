@@ -1,6 +1,6 @@
 // Created: 2027-01-01
 // Purpose: Press the real Cmd-R in the built app and check every column: reload, loading, failure, update time, kept draft.
-// Dependencies: build/OhMyTweetDeck.app (scripts/build-app.sh debug), Accessibility permission for the terminal
+// Dependencies: build/OhMyTweetDeck.app (scripts/build-app.sh debug), clang, Accessibility permission for the terminal
 // Test Status: exits 0 when every check passes
 // Usage: d=$(mktemp -d) && swiftc testing/manual_refresh_test_270101_v1.swift -o $d/t && $d/t build/OhMyTweetDeck.app
 // Runs a copy with its own bundle id, so the installed app's logins, layout and keychain are never read.
