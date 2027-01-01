@@ -63,7 +63,7 @@ final class AppModel: ObservableObject {
         self.columns = store.load()
         pool.feedFilter = feedFilter
         if let saved = drafts.load() {
-            // Assigning the properties would run their observers, which write a half-restored draft.
+            // Unlike a plain property, a @Published one runs its observers when assigned in init.
             _draftText = Published(initialValue: saved.text)
             _draftImageURL = Published(initialValue: saved.imageAddress)
             _draftAttachment = Published(initialValue: saved.attachment)
@@ -117,7 +117,6 @@ final class AppModel: ObservableObject {
             session.draftEmptied()
             saveDraft()
         } else if draftSave == nil {
-            // Not put off by further typing, so a crash costs at most the last second of it.
             draftSave = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
                 if !Task.isCancelled { self?.saveDraft() }
@@ -136,8 +135,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Records that the post may be out before it can be. If that fails, the older record goes: it
-    /// would offer the same post again after a crash.
     private func willPublish(to service: Service) {
         session.willPublish(to: service)
         saveDraft()

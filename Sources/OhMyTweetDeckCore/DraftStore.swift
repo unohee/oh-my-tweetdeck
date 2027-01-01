@@ -1,6 +1,5 @@
 import Foundation
 
-/// The composer's draft as it is brought back after the app went away.
 public struct SavedDraft: Equatable, Sendable {
     public var text: String
     public var imageAddress: String
@@ -29,8 +28,7 @@ public final class DraftStore {
         let source: URL
         let stamp: Stamp?
         let original: String
-        /// `<folder>/<file name>` inside `pictures`.
-        let name: String
+        let pathInPictures: String
     }
 
     private struct Stamp: Equatable {
@@ -59,7 +57,7 @@ public final class DraftStore {
             let original = picture["original"] as? String ?? ""
             if let name = picture["copy"] as? String, let stamp = Stamp(pictures.appendingPathComponent(name)) {
                 let copy = pictures.appendingPathComponent(name)
-                copied = Copy(source: copy, stamp: stamp, original: original, name: name)
+                copied = Copy(source: copy, stamp: stamp, original: original, pathInPictures: name)
                 draft.attachment = copy
             } else if !original.isEmpty {
                 draft.attachment = URL(fileURLWithPath: original)
@@ -88,7 +86,7 @@ public final class DraftStore {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         copied = draft.attachment.flatMap(copy)
         if let copied {
-            record["picture"] = ["original": copied.original, "copy": copied.name]
+            record["picture"] = ["original": copied.original, "copy": copied.pathInPictures]
         } else if let attachment = draft.attachment {
             record["picture"] = ["original": attachment.path]
         }
@@ -104,14 +102,12 @@ public final class DraftStore {
     }
 
     public func removeUnusedPictures() {
-        let kept = copied?.name.split(separator: "/").first.map(String.init)
+        let kept = copied?.pathInPictures.split(separator: "/").first.map(String.init)
         for entry in (try? FileManager.default.contentsOfDirectory(atPath: pictures.path)) ?? [] where entry != kept {
             try? FileManager.default.removeItem(at: pictures.appendingPathComponent(entry))
         }
     }
 
-    /// The copy made before when the picture did not change since, else a new one; nil if the picture
-    /// cannot be read.
     private func copy(of source: URL) -> Copy? {
         let stamp = Stamp(source)
         if let copied, copied.source == source, stamp == nil || stamp == copied.stamp { return copied }
@@ -122,7 +118,7 @@ public final class DraftStore {
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try write(data, to: target)
         } catch { return nil }
-        return Copy(source: source, stamp: stamp, original: source.path, name: name)
+        return Copy(source: source, stamp: stamp, original: source.path, pathInPictures: name)
     }
 
     private func write(_ data: Data, to target: URL) throws {
@@ -143,7 +139,6 @@ public final class DraftStore {
         }
     }
 
-    /// A result that cannot be read counts as "may be out": the service was sent the post.
     private static func state(of service: Service, _ record: Any) -> CrossPostSession.State {
         let record = record as? [String: Any] ?? [:]
         let message = record["message"] as? String

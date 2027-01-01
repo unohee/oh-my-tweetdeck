@@ -50,7 +50,6 @@ final class ComposePanelController {
         model.composeFocusRequest += 1
     }
 
-    /// For launch, when the deck window may not be up yet and the panel would have no place to dock.
     func showOnceDeckIsUp() {
         guard NSApp.mainWindow == nil else { return show() }
         deckIsUp = NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification).first()

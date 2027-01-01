@@ -17,14 +17,12 @@ public struct CrossPostSession: Equatable, Sendable {
     /// Services taken out of `targets` because this draft is, or may be, already there.
     public private(set) var delivered: Set<Service> = []
     public private(set) var outcomes: [Service: State] = [:]
-    /// Services being sent to that may have the post already.
     private var publishing: Set<Service> = []
 
     public init(targets: Set<Service> = Set(Service.postTargets)) {
         self.targets = targets
     }
 
-    /// Brings back what `ifCutOff` gave.
     init(targets: Set<Service>, outcomes: [Service: State]) {
         self.outcomes = outcomes.filter { $0.value != .sending }
         for (service, state) in self.outcomes {
@@ -60,8 +58,6 @@ public struct CrossPostSession: Equatable, Sendable {
         if outcomes[service] == .sending { publishing.insert(service) }
     }
 
-    /// What is true of this draft if the app goes away now: a service being published to may have
-    /// the post, one not yet published to is simply still to be sent to.
     func ifCutOff() -> CrossPostSession {
         var kept = self
         for (service, state) in outcomes where state == .sending {
@@ -71,7 +67,6 @@ public struct CrossPostSession: Equatable, Sendable {
                 kept.outcomes[service] = nil
             }
         }
-        // What is left of the post before this draft does not describe this draft.
         kept.outcomes = kept.outcomes.filter { service, state in
             if case .failed = state { return true } else { return kept.delivered.contains(service) }
         }
