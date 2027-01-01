@@ -32,15 +32,17 @@ struct Rec: Codable, Hashable {
         session = c.expiresDate == nil; secure = c.isSecure; httpOnly = c.isHTTPOnly; sameSite = c.sameSitePolicy?.rawValue ?? ""
     }
 }
-enum End: String, Codable { case quit, quitEarly, kill }
+enum End: String, Codable { case quit, quitEarly, kill, powerCut }  // powerCut: WebKit's network process goes at the same moment
 struct Launch: Codable {
     var set: [Rec] = [], delete: [Rec] = []
     var old = false        // 0.2.0 runs, with its own vault
     var renew: [Rec] = []  // set first, 3 s before the rest
     var touch: [Rec] = []  // set after that
     var dies = false       // WebKit's network process dies after the changes
+    var lives = 4.0        // how long after the changes it dies
     var drop: [Rec] = []   // deleted after that
-    var late: [Rec] = []   // set 5 s after it died: the pool's 30 s timer runs ten times faster here
+    var byPage = false     // a page changes the cookies with document.cookie, not the app's side with the store
+    var pause = 2.0        // how long after the death `drop` and `touch` follow
     var vault = true       // false: look at what WebKit itself kept
     var columns = true     // false: a deck with no web column, so no web view exists yet
     var settle = 0.0
@@ -75,12 +77,9 @@ func ownDefaults() {
     guard Bundle.main.bundleIdentifier == service else { _exit(4) }
     return AppModel(credentials: InMemoryCredentialStore([:]))
 }
-func quickenTimers() {
-    let name = NSSelectorFromString("scheduledTimerWithTimeInterval:repeats:block:"), method = class_getClassMethod(Timer.self, name)!
-    typealias Body = @convention(block) (Timer) -> Void
-    let real = unsafeBitCast(method_getImplementation(method), to: (@convention(c) (AnyClass, Selector, Double, Bool, @escaping Body) -> Timer).self)
-    let quick: @convention(block) (AnyClass, Double, Bool, @escaping Body) -> Timer = { real($0, name, $1 >= 10 ? $1 / 10 : $1, $2, $3) }
-    method_setImplementation(method, imp_implementationWithBlock(quick))
+@MainActor func killNetworkProcess() {
+    let pid = (WKWebsiteDataStore.default().value(forKey: "_networkProcessIdentifier") as? NSNumber)?.int32Value ?? 0
+    guard pid > 0, kill(pid, SIGKILL) == 0 else { _exit(6) }
 }
 @MainActor func child(_ l: Launch, _ service: String) async {
     let s = WKWebsiteDataStore.default().httpCookieStore
@@ -96,25 +95,46 @@ func quickenTimers() {
     }
     if l.columns || !l.set.isEmpty || !l.delete.isEmpty, web.isEmpty { view() }
     let after = l.columns || !web.isEmpty ? await all() : []
-    for r in l.renew { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.setCookie(r.cookie) { k.resume() } } }
+    func write(_ r: Rec, _ value: String, _ age: String) async {
+        let text = "\(r.name)=\(value); domain=\(r.domain.trimmingCharacters(in: ["."])); path=\(r.path)\(age)\(r.secure ? "; secure" : "")\(r.sameSite.isEmpty ? "" : "; samesite=\(r.sameSite)")"
+        _ = try? await web[0].callAsyncJavaScript("document.cookie = text", arguments: ["text": text], in: nil, contentWorld: .page)
+        try? await Task.sleep(for: .milliseconds(100))  // the page's process tells the network process
+    }
+    func put(_ r: Rec) async {
+        if l.byPage { return await write(r, r.value, r.session ? "" : "; expires=Fri, 30 Dec 2033 00:00:00 GMT") }
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.setCookie(r.cookie) { k.resume() } }
+    }
+    func drop(_ r: Rec) async {
+        if l.byPage { return await write(r, "", "; max-age=0") }
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.delete(r.cookie) { k.resume() } }
+    }
+    if l.byPage {
+        web[0].loadSimulatedRequest(URLRequest(url: URL(string: "https://www.threads.com/")!), responseHTML: "<title>page</title>")
+        while web[0].isLoading || web[0].title != "page" { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+    for r in l.renew { await put(r) }
     if !l.renew.isEmpty { try? await Task.sleep(for: .seconds(3)) }
-    for r in l.delete { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.delete(r.cookie) { k.resume() } } }
-    for r in l.set { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.setCookie(r.cookie) { k.resume() } } }
+    for r in l.delete { await drop(r) }
+    for r in l.set { await put(r) }
     let end = l.set.isEmpty && l.delete.isEmpty ? after : await all()
     if l.dies {
-        try? await Task.sleep(for: .seconds(4))
-        let pid = (WKWebsiteDataStore.default().value(forKey: "_networkProcessIdentifier") as? NSNumber)?.int32Value ?? 0
-        guard pid > 0, kill(pid, SIGKILL) == 0 else { _exit(6) }
-        // A page that gets an answer has a new process, which has read its cookies from disk.
-        for _ in 0..<10 { try? await Task.sleep(for: .seconds(0.2)); if await !all().isEmpty { break } }
-        for r in l.drop { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.delete(r.cookie) { k.resume() } } }
-        for r in l.touch { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.setCookie(r.cookie) { k.resume() } } }
-        if !l.late.isEmpty { try? await Task.sleep(for: .seconds(5)) }
-        for r in l.late { await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in s.setCookie(r.cookie) { k.resume() } } }
+        try? await Task.sleep(for: .seconds(l.lives))
+        killNetworkProcess()
+        try? await Task.sleep(for: .seconds(l.pause))
+        for r in l.drop { await drop(r) }
+        for r in l.touch {
+            await put(r)
+            // WebKit itself loses a page's first write after the death, with and without the vault: the site sets it again.
+            for _ in 0..<5 where l.byPage {
+                if await all().contains(where: { $0.id == r.id && $0.value == r.value }) { break }
+                await put(r)
+            }
+        }
     }
     if l.settle > 0 { try? await Task.sleep(for: .seconds(l.settle)) }
     FileHandle.standardOutput.write(try! JSONEncoder().encode(Seen(after: after, end: end)))
-    if l.end == .kill { kill(getpid(), SIGKILL) }
+    if l.end == .powerCut { killNetworkProcess() }
+    if l.end == .kill || l.end == .powerCut { kill(getpid(), SIGKILL) }
     await old?.saveNow()
     // What the app does on quit: the hook the model set for its delegate, then it terminates.
     if model != nil { let w = watchdog("save"); await AppDelegate.flushOnQuit?(); w.cancel() }
@@ -293,7 +313,7 @@ final class Mac {
         DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: guardTimer)
         let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); guardTimer.cancel()
         lock.lock(); children.remove(p); let stop = stopping; lock.unlock(); if stop { while true { sleep(1) } }
-        guard let seen = try? JSONDecoder().decode(Seen.self, from: data), l.end == .kill || p.terminationStatus == 0 else { broken("a launch ended with \(p.terminationStatus)") }
+        guard let seen = try? JSONDecoder().decode(Seen.self, from: data), l.end == .kill || l.end == .powerCut || p.terminationStatus == 0 else { broken("a launch ended with \(p.terminationStatus)") }
         Thread.sleep(forTimeInterval: 0.25)  // nobody reopens an app faster; WebKit's own process writes its file meanwhile
         return seen
     }
@@ -351,6 +371,10 @@ func need(_ ok: Bool, _ why: @autoclosure () -> String) { if !ok { broken(why())
 func holds(_ s: Seen, _ r: [Rec]) { for x in r { need(s.end.contains { $0.id == x.id && $0.value == x.value }, "WebKit did not take the seeded cookie \(x.id)") } }
 
 typealias Story = (Mac, inout G) -> [String]
+/// A login that a page of www.threads.com can set itself.
+func pageLogin(session: Bool?, _ g: inout G) -> [Rec] {
+    sites[1].login.map { var r = make($0, "threads.com", session: session ?? Bool.random(using: &g), &g); r.domain = ".threads.com"; r.httpOnly = false; return r }
+}
 /// Two launches of 0.2.0: its second one brings cookies without a date back with one.
 func from020(_ m: Mac, _ jar: [Rec]) -> Seen { _ = m.launch(Launch(set: jar, old: true)); return m.launch(Launch(old: true)) }
 let stories: [(name: String, seed: Int, count: Int, run: Story)] = [
@@ -405,7 +429,7 @@ let stories: [(name: String, seed: Int, count: Int, run: Story)] = [
     }),
     ("the network process dies, tokens renewed (no date) later, crash 1 s after", 50, 6, { m, g in
         let jar = pick(1...3, &g).flatMap { login($0, session: true, &g) }, new = renewed(jar, &g)
-        _ = m.launch(Launch(set: jar)); let a = m.launch(Launch(dies: true, late: new, settle: 1, end: .kill))
+        _ = m.launch(Launch(set: jar)); let a = m.launch(Launch(touch: new, dies: true, settle: 1, end: .kill))
         return judge(new, m.launch(Launch()).after, older: a.end)
     }),
     ("the Keychain refuses to give the saved logins: they are not overwritten", 51, 3, { m, g in
@@ -422,6 +446,54 @@ let stories: [(name: String, seed: Int, count: Int, run: Story)] = [
         _ = m.launch(Launch(set: login(0, &g)))
         defer { _ = security(["delete-generic-password"] + mine) }
         return changed() == before ? [] : ["the saved logins were overwritten"]
+    }),
+    ("a page logs in and renews its token (no date), crash 1 s later", 60, 6, { m, g in
+        let jar = pageLogin(session: true, &g), new = renewed(jar, &g)
+        let a = m.launch(Launch(set: jar, byPage: true)); holds(a, jar)
+        let b = m.launch(Launch(set: new, byPage: true, settle: 1, end: .kill)); holds(b, new)
+        return judge(b.end, m.launch(Launch()).after, older: a.end)
+    }),
+    ("a page logs out, crash 1 s later", 61, 6, { m, g in
+        let jar = pageLogin(session: nil, &g), other = login(0, &g)
+        _ = m.launch(Launch(set: other)); let a = m.launch(Launch(set: jar, byPage: true)); holds(a, jar)
+        let b = m.launch(Launch(delete: jar, byPage: true, settle: 1, end: .kill))
+        need(!b.end.contains { r in jar.contains { $0.id == r.id } }, "the page did not log out")
+        return judge(b.end, m.launch(Launch()).after)
+    }),
+    ("the network process dies, crash while the logins are put back", 64, 16, { m, g in
+        let jar = (0..<4).flatMap { login($0, session: true, &g) }
+        _ = m.launch(Launch(set: jar)); let a = m.launch(Launch(dies: true, pause: 0.02 + Double.random(in: 0..<0.8, using: &g), end: .kill)); holds(a, jar)
+        return judge(jar, m.launch(Launch()).after)
+    }),
+    ("the network process dies, a page renews its token (no date) later, crash 1 s after", 62, 6, { m, g in
+        let jar = pageLogin(session: true, &g), new = renewed(jar, &g)
+        _ = m.launch(Launch(set: jar, byPage: true)); let a = m.launch(Launch(touch: new, dies: true, byPage: true, settle: 1, end: .kill))
+        return judge(new, m.launch(Launch()).after, older: a.end)
+    }),
+    ("the network process dies, a page renews its token (no date) at once, crash 1 s after", 63, 6, { m, g in
+        let jar = pageLogin(session: true, &g), new = renewed(jar, &g)
+        _ = m.launch(Launch(set: jar, byPage: true)); let a = m.launch(Launch(touch: new, dies: true, byPage: true, pause: 0.3, settle: 1, end: .kill))
+        return judge(new, m.launch(Launch()).after, older: a.end)
+    }),
+    ("a dated login is renewed, power cut 1 s later", 70, 6, { m, g in
+        let jar = pick(1...3, &g).flatMap { login($0, session: false, &g) }, new = renewed(jar, &g)
+        let a = m.launch(Launch(set: jar)), b = m.launch(Launch(set: new, settle: 1, end: .powerCut)); holds(b, new)
+        return judge(b.end, m.launch(Launch()).after, older: a.end)
+    }),
+    ("log out of a dated login, power cut 1 s later", 71, 6, { m, g in
+        let who = pick(2...4, &g), jars = who.map { login($0, session: $0 == who[0] ? false : nil, &g) }; _ = m.launch(Launch(set: jars.flatMap { $0 }))
+        let b = m.launch(Launch(delete: jars[0], settle: 1, end: .powerCut))
+        return judge(b.end, m.launch(Launch()).after)
+    }),
+    ("a dated login is renewed, the network process dies 1 s later, quit", 72, 6, { m, g in
+        let jar = pick(1...3, &g).flatMap { login($0, session: false, &g) }, new = renewed(jar, &g)
+        let a = m.launch(Launch(set: jar)), b = m.launch(Launch(set: new, dies: true, lives: 1)); holds(b, new)
+        return judge(b.end, m.launch(Launch()).after, older: a.end)
+    }),
+    ("log out of a dated login, the network process dies 1 s later, quit", 73, 6, { m, g in
+        let who = pick(2...4, &g), jars = who.map { login($0, session: $0 == who[0] ? false : nil, &g) }; _ = m.launch(Launch(set: jars.flatMap { $0 }))
+        let b = m.launch(Launch(delete: jars[0], dies: true, lives: 1))
+        return judge(b.end, m.launch(Launch()).after)
     }),
 ]
 let t00 = Date()
@@ -466,7 +538,6 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "launch" {
     let service = CommandLine.arguments[2]; precondition(service.hasPrefix(prefix + "."))
     let l = try! JSONDecoder().decode(Launch.self, from: Data(CommandLine.arguments[3].utf8))
     ownDefaults()
-    quickenTimers()
     Task { @MainActor in await child(l, service) }
     RunLoop.main.run()
 }
