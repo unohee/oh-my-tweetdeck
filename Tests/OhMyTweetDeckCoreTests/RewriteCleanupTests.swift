@@ -28,6 +28,24 @@ import Testing
         }
     }
 
+    @Test(arguments: [
+        ["<think>hm</think>\n<answer>\n", "\n</answer>"], ["<think>hm</think>\n\n<response>\n", "\n</response>\n"], ["<|channel>thought\nhm<channel|>", "<turn|>"],
+        ["<|START_THINKING|>hm<|END_THINKING|><|START_RESPONSE|>", "<|END_RESPONSE|><|END_OF_TURN_TOKEN|>"],
+        ["<|open|>think<|sep|>hm<|close|>think<|sep|><|open|>response<|sep|>", "<|close|>response<|sep|><|close|>message<|sep|>"],
+        [" to=self<|message|>hm<|eom|><|start|>assistant to=user<|message|>", "<|eot|>"],
+        ["<|content_thinking|>hm<|end_message|><|message_model|><|content_text|>", "<|end_message|><|content_model_end_sampling|>"],
+        ["hm<｜user｜><｜content｜>", "</｜content｜></｜user｜>"], ["Here's my thought process: hm\nHere is my response: ", ""],
+        ["<think>hm, never closed\n<answer>", "</answer>"], ["<reasoning>hm</reasoning>", ""], ["◁think▷hm◁/think▷", ""],
+    ])
+    func onlyTheAnswerOfEachFormatIsLeft(_ around: [String]) async throws {
+        for end in ["", around[1]] { #expect(try await rewrite("the post", around[0] + "“The post.”" + end) == "The post.") }
+    }
+
+    @Test(arguments: ["Wrap it in <answer> tags", "<response>200</response> is all I get", "Here is my response: no", "My thought process: ship early"])
+    func aFormatTheDraftTalksAboutStays(_ post: String) async throws {
+        for answer in [post, "<think>hm</think>\n\(post)", "\(post)<|im_end|>"] { #expect(try await rewrite(post, answer) == post) }
+    }
+
     @Test(arguments: ["", "\n", "\"\"", "“ ”"]) func anEmptyAnswerIsAnError(_ answer: String) async {
         await #expect(throws: DraftAssistantError.self) { try await rewrite("the post", answer) }
     }

@@ -6,54 +6,86 @@ enum RewriteAnswer {
         return unquoted(withoutReasoning(answer, draft: draft), draft: draft)
     }
 
-    // The spellings vLLM's reasoning parsers and mistral-common know (read 2027-01-01), and the channels of gpt-oss.
-    private static var opening: Regex<Substring> {
-        #/<(?:[a-z]+[:|])?think(?:ing)?(?:[:_][^\s<>]*)?>|\[THINK\]|<\|START_THINKING\|>|<\|channel\|>analysis<\|message\|>/#.ignoresCase()
-    }
-    private static var closing: Regex<Substring> {
-        #/<\/(?:[a-z]+[:|])?think(?:ing)?(?:[:_][^\s<>]*)?>|\[\/THINK\]|<\|END_THINKING\|>|<\|channel\|>final<\|message\|>/#.ignoresCase()
+    // The formats that vLLM, Ollama and Open WebUI take apart (read 2027-01-01).
+    private static var marker: Regex<(Substring, reasoning: Substring?, reasoningEnd: Substring?, answer: Substring?, answerEnd: Substring?)> {
+        #/
+        (?=[<◁\[] | to= | Here | \Athought) (?: (?<reasoning>
+            <(?:[a-z]+[:|])?(?:think(?:ing)?|thought|reason(?:ing)?)(?:[:_][^\s<>]*)?(?:\s+[a-z]+=[^<>]*)?> | ◁think▷ | \[THINK\]
+            | <\|(?:START_THINKING|begin_of_thought|content_thinking|plamo:begin_think:plamo)\|>
+            | <\|channel\|>analysis<\|message\|> | <\|channel>(?:thought\b)? | <\|open\|>\s*think\s*<\|sep\|> | to=self<\|message\|>
+            | Here(?:\ is|['’]s)\ my\ thought\ process: )
+        | (?<reasoningEnd>
+            </(?:[a-z]+[:|])?(?:think(?:ing)?|thought|reason(?:ing)?)(?:[:_][^\s<>]*)?> | ◁/think▷ | \[/THINK\]
+            | <\|(?:END_THINKING|end_of_thought|plamo:end_think:plamo)\|> | <channel\|> | <\|close\|>\s*think\s*<\|sep\|> )
+        | (?<answer>
+            <(?:response|answer)> | <\|(?:START_RESPONSE|START_TEXT|begin_of_solution|content_text)\|>
+            | <\|channel\|>(?:final|commentary)<\|message\|> | <\|open\|>\s*response\s*<\|sep\|> | (?:to=(?:user|commentary))?<\|message\|>
+            | <｜user｜>\s*(?:<｜name｜>[^<]*</｜name｜>\s*)?<｜content｜> | Here(?:\ is|['’]s)\ my\ response: | \Athought\n )
+        | (?<answerEnd>
+            </(?:response|answer)> | <\|(?:END_RESPONSE|END_TEXT|END_OF_TURN_TOKEN|end_of_solution|content_model_end_sampling)\|>
+            | <\|(?:end|return|eom|eot|im_end|end_message|endoftext)\|> | <turn\|> | <\|close\|>\s*(?:response|message)\s*<\|sep\|>
+            | </｜(?:content|user)｜> | <｜return｜> | <\|start\|>assistant | <\|message_model\|> ) )
+        /#.ignoresCase()
     }
 
-    private struct Tag {
-        let range: Range<String.Index>, opens: Bool, spelling: String
+    private enum Role { case reasoning, reasoningEnd, answer, answerEnd }
+    private struct Marker {
+        let range: Range<String.Index>, role: Role, spelling: String
     }
 
-    private static func tags(_ text: String) -> [Tag] {
-        [(opening, true), (closing, false)].flatMap { pattern, opens in
-            text.ranges(of: pattern).map { Tag(range: $0, opens: opens, spelling: text[$0].lowercased()) }
-        }.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    private static func markers(_ text: String, draft: String) -> [Marker] {
+        text.matches(of: marker).compactMap { match in
+            let found = match.output, spelling = found.0.lowercased()
+            let isPhraseOfTheDraft = spelling.hasPrefix("here") && draft.localizedCaseInsensitiveContains(spelling.hasSuffix("process:") ? "my thought process" : "my response")
+            if isPhraseOfTheDraft { return nil }
+            let role: Role = found.reasoning != nil ? .reasoning : found.reasoningEnd != nil ? .reasoningEnd : found.answer != nil ? .answer : .answerEnd
+            return Marker(range: match.range, role: role, spelling: spelling)
+        }
     }
 
     private static func withoutReasoning(_ answer: String, draft: String) -> String {
-        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines), found = tags(text)
-        let post = endWithTheTags(of: draft, in: text, found) ?? {
-            var kept = "", start = text.startIndex, block: Tag?
-            for tag in found {
-                if tag.opens {
-                    if block == nil { kept += text[start..<tag.range.lowerBound] }
-                    block = block ?? tag
-                } else {
-                    if block == nil { kept = "" }
-                    block = nil
-                    start = tag.range.upperBound
+        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines), found = markers(text, draft: draft)
+        let post = partWithTheMarkers(of: draft, in: text, found) ?? {
+            var kept = "", beforeReasoning = "", start = text.startIndex, place = Role.answer
+            for marker in found {
+                switch marker.role {
+                case .reasoning:
+                    if place == .answer { kept += text[start..<marker.range.lowerBound] }
+                    place = .reasoning
+                case .reasoningEnd, .answer:
+                    if place == .reasoning, marker.role == .answer { beforeReasoning = kept }
+                    if place != .reasoning || marker.role == .answer { kept = "" }
+                    place = .answer
+                    start = marker.range.upperBound
+                case .answerEnd where place == .answer:
+                    kept += text[start..<marker.range.lowerBound]
+                    place = .answerEnd
+                case .answerEnd: break
                 }
             }
-            return block == nil ? kept + text[start...] : kept
+            if place == .answer { kept += text[start...] }
+            return kept.allSatisfy(\.isWhitespace) ? beforeReasoning : kept
         }()
         return post.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func endWithTheTags(of draft: String, in text: String, _ found: [Tag]) -> String? {
-        let own = tags(draft), before = found.count - own.count
-        guard !own.isEmpty, before >= 0, found[before...].map(\.spelling) == own.map(\.spelling),
-              before == 0 || !found[before - 1].opens else { return nil }
-        let start = before == 0 ? text.startIndex : found[before - 1].range.upperBound
-        let first = found[before]
-        if first.opens, own[0].range.lowerBound > draft.startIndex, text[start..<first.range.lowerBound].allSatisfy(\.isWhitespace) {
-            let end = found[before...].first { !$0.opens }?.range.upperBound ?? text.endIndex
-            guard draft.contains(text[first.range.lowerBound..<end]) else { return nil }
+    private static func partWithTheMarkers(of draft: String, in text: String, _ found: [Marker]) -> String? {
+        let own = markers(draft, draft: draft), spellings = own.map(\.spelling)
+        guard !own.isEmpty, found.count >= own.count else { return nil }
+        for first in (0...(found.count - own.count)).reversed() {
+            let next = first + own.count
+            guard found[first..<next].map(\.spelling) == spellings, first == 0 || found[first - 1].role != .reasoning,
+                  next == found.count || found[next].role == .answerEnd else { continue }
+            let start = first == 0 ? text.startIndex : found[first - 1].range.upperBound
+            let end = next == found.count ? text.endIndex : found[next].range.lowerBound
+            let marker = found[first], opens = marker.role == .reasoning || marker.role == .answer
+            if opens, own[0].range.lowerBound > draft.startIndex, text[start..<marker.range.lowerBound].allSatisfy(\.isWhitespace) {
+                let close = found[first...].first { $0.role == .reasoningEnd || $0.role == .answerEnd }?.range.upperBound ?? text.endIndex
+                guard draft.contains(text[marker.range.lowerBound..<close]) else { return nil }
+            }
+            return String(text[start..<end])
         }
-        return String(text[start...])
+        return nil
     }
 
     private static let pairs: [(open: Character, close: Character)] = [
