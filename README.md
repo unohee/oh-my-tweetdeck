@@ -211,6 +211,8 @@ scripts/release.sh           publishes the GitHub Release for the Info.plist ver
   x.com's composer yourself. An
   attached image file is put into x.com's composer; an image given only as a URL is not.
 - A post has one image, the one the composer shows: an attached file replaces an image URL typed before it.
+  X takes only a file and Threads and Instagram only a URL, so one post with an image on X and on
+  either of them needs the storage below.
 - Instagram and Threads fetch images from a public URL. To attach a file for them, set up your own
   S3-compatible storage in Accounts; the app uploads the file there as a JPEG.
 - Threads/Instagram tokens are pasted manually; there is no OAuth flow or token refresh yet.
