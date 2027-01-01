@@ -9,7 +9,20 @@ public struct PostDraft: Equatable, Sendable {
     /// Local image file. X gets the file itself; Threads and Instagram get it through the
     /// user's object storage (uploaded just before posting, then `imageURL` is set).
     public var attachment: URL?
+    /// An image address was typed that names no address, so the post would go out without it.
+    public var hasUnreadableImageAddress = false
     public var targets: Set<Service>
+
+    /// The draft as the composer shows it: an attached file takes the place of the address field.
+    public init(text: String, typedImageAddress: String, attachment: URL?, targets: Set<Service>) {
+        let address = attachment == nil ? ImageAddress(typed: typedImageAddress) : .none
+        self.init(text: text, attachment: attachment, targets: targets)
+        switch address {
+        case .none: break
+        case .url(let url): imageURL = url
+        case .unreadable: hasUnreadableImageAddress = true
+        }
+    }
 
     public init(text: String, imageURL: URL? = nil, attachment: URL? = nil, targets: Set<Service>) {
         self.text = text
@@ -28,6 +41,7 @@ public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
     case tooLong(over: Int)
     case imageRequired
     case imageMustBeHTTPS
+    case imageAddressUnreadable
     case imageStorageMissing
     case notPostable
 
@@ -37,6 +51,7 @@ public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
         case .tooLong(let over): return "\(over) over the limit"
         case .imageRequired: return "Needs a public image URL"
         case .imageMustBeHTTPS: return "Image URL must be https"
+        case .imageAddressUnreadable: return "Cannot read the image URL"
         case .imageStorageMissing: return "Set up image storage in Accounts to send a file here"
         case .notPostable: return "Watch-only service"
         }
@@ -56,12 +71,13 @@ public enum DraftValidator {
         if let url = draft.imageURL, url.scheme?.lowercased() != "https" {
             problems.append(.imageMustBeHTTPS)
         }
+        if draft.hasUnreadableImageAddress { problems.append(.imageAddressUnreadable) }
         // Graph API services need a URL; a file alone only works if it can be uploaded.
         let needsUpload = service != .x && draft.imageURL == nil && draft.attachment != nil
         if needsUpload && !canUpload { problems.append(.imageStorageMissing) }
         switch service {
         case .instagram:
-            if !draft.hasImage { problems.append(.imageRequired) }
+            if !draft.hasImage && !draft.hasUnreadableImageAddress { problems.append(.imageRequired) }
         case .x:
             if trimmed.isEmpty && draft.attachment == nil { problems.append(.empty) }
         case .threads:
@@ -76,7 +92,7 @@ public enum DraftValidator {
     public static func notes(_ draft: PostDraft, for service: Service) -> [String] {
         // X attaches local files only; a URL-only image is not fetched there.
         if service == .x && draft.imageURL != nil && draft.attachment == nil {
-            return ["Text only — attach a file to include the image on X"]
+            return ["Text only — X takes an image as a file, not as a URL"]
         }
         return []
     }

@@ -144,7 +144,7 @@ private struct StatusLine: View {
     private var firstIssue: (Service, String, Color)? {
         for service in Service.postTargets where model.targets.contains(service) {
             if !model.isConfigured(service) { return (service, "add API credentials in Accounts", .orange) }
-            if let problem = model.problems(for: service).first, !model.draftText.isEmpty {
+            if let problem = model.problems(for: service).first, !model.isDraftEmpty {
                 return (service, problem.description, .red)
             }
             if let note = DraftValidator.notes(model.draft, for: service).first { return (service, note, .orange) }

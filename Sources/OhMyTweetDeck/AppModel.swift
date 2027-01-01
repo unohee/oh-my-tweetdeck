@@ -87,14 +87,14 @@ final class AppModel: ObservableObject {
 
     func toggleTarget(_ service: Service) { session.toggle(service) }
 
+    var isDraftEmpty: Bool { draftText.isEmpty && draftImageURL.isEmpty && draftAttachment == nil }
+
     private func draftChanged() {
-        if draftText.isEmpty, draftImageURL.isEmpty, draftAttachment == nil { session.draftEmptied() }
+        if isDraftEmpty { session.draftEmptied() }
     }
 
     var draft: PostDraft {
-        let trimmed = draftImageURL.trimmingCharacters(in: .whitespaces)
-        return PostDraft(text: draftText, imageURL: trimmed.isEmpty ? nil : URL(string: trimmed),
-                         attachment: draftAttachment, targets: targets)
+        PostDraft(text: draftText, typedImageAddress: draftImageURL, attachment: draftAttachment, targets: targets)
     }
 
     func problems(for service: Service) -> [DraftProblem] {

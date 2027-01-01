@@ -80,9 +80,9 @@ extension Service {
 
     private static let unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     private static let pathBytes = Set((unreserved + "!$&'()*+,;=:@/").utf8)
-    private static let queryBytes = Set((unreserved + "!$&'()*+,;=:@/?").utf8)
+    static let queryBytes = Set((unreserved + "!$&'()*+,;=:@/?").utf8)
 
-    private static func encoded(_ text: String, allowing allowed: Set<UInt8>) -> String {
+    static func encoded(_ text: String, allowing allowed: Set<UInt8>) -> String {
         let bytes = Array(text.utf8)
         func isHex(_ i: Int) -> Bool { i < bytes.count && Character(UnicodeScalar(bytes[i])).isHexDigit }
         return bytes.indices.map { i in
