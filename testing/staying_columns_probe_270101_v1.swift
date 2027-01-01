@@ -14,14 +14,14 @@ var rng = G(s: 33)
 let verbose = CommandLine.arguments.contains("-v")
 func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 
-/// Posts of uneven length, so a new column width changes how high each of them is, in four layouts that feeds use.
-let layouts = ["plain", "sticky header", "inner scroller", "virtual list"]
+/// Posts of uneven length, so a new column width changes how high each of them is, in five layouts that feeds use.
+let layouts = ["plain", "sticky header", "inner scroller", "virtual list", "drawn anew when wide"]
 func page(_ seed: UInt64) -> String {
     var g = G(s: seed)
     let texts = (0..<80).map { n in "\(n) " + String(repeating: "lorem ipsum dolor ", count: Int.random(in: 1...40, using: &g)) }
     let posts = texts.enumerated().map { "<article id=p\($0)><p>\($1)</p></article>" }.joined()
     let head = "<!doctype html><meta charset=utf-8><style>body{margin:0}article{padding:12px;border-bottom:1px solid;font:15px sans-serif}#t{position:fixed;bottom:0;left:0;width:90%}</style><textarea id=t></textarea>"
-    switch Int(seed) % 4 {
+    switch Int(seed) % 5 {
     case 1: return head + "<header style='position:sticky;top:0;height:53px;background:#ddd'>Home</header>" + posts
     case 2: return head + "<style>html,body{height:100%;overflow:hidden}main{height:100%;overflow-y:auto}</style><main>\(posts)</main>"
     // Like x.com: only the posts near the screen exist, each put in place from heights measured after they were drawn.
@@ -43,6 +43,16 @@ func page(_ seed: UInt64) -> String {
         };
         const measure = new ResizeObserver(() => { for (const [n, a] of cells) sizes[n] = a.offsetHeight; requestAnimationFrame(draw); });
         addEventListener('scroll', draw); draw();
+        </script>
+        """
+    // Like threads.com: another tree with a scroller of its own on the other side of a breakpoint.
+    case 4:
+        let linked = texts.enumerated().map { "<article id=p\($0)><a href='/@a/post/\($0)'><time>1h</time></a><p>\($1)</p></article>" }.joined()
+        return head + """
+        <style>.wide{height:100vh;overflow-y:auto}</style><div id=root></div><script>
+        const html = \(String(decoding: try! JSONEncoder().encode(linked), as: UTF8.self)); let wide = null;
+        const draw = () => { if (wide === innerWidth > 420) return; wide = innerWidth > 420; root.innerHTML = '<div class=' + (wide ? 'wide' : 'narrow') + '>' + html + '</div>'; };
+        addEventListener('resize', () => setTimeout(draw, 30)); draw();
         </script>
         """
     default: return head + posts
@@ -131,7 +141,7 @@ Task { @MainActor in
         await settle()
         for c in model.columns {
             let v = model.pool.existing(c.id)!
-            _ = await ask(v, "(document.querySelector('main') || document.scrollingElement).scrollTop = \(Int.random(in: 200...6000, using: &rng)); t.value = 'unsent \(round)'; 0")
+            _ = await ask(v, "(document.querySelector('main, .wide') || document.scrollingElement).scrollTop = \(Int.random(in: 200...6000, using: &rng)); t.value = 'unsent \(round)'; 0")
         }
         let typing = model.columns.randomElement(using: &rng)!
         window.makeFirstResponder(model.pool.existing(typing.id))
@@ -150,7 +160,7 @@ Task { @MainActor in
             guard let old = before[c.id] else { continue }
             guard let new = await look(c, model, window) else { check("\(act): page", "\(c.feed.title) is gone"); continue }
             check("\(act): page", new.view == old.view && new.loads == old.loads ? nil : "\(c.feed.title) was loaded again")
-            check("\(act == "move" ? "move" : "width"): top post, \(layouts[Int(c.url.path.dropFirst(2))! % 4])", abs(new.place - old.place) < 0.1 ? nil : "\(c.feed.title) \(old.post) \(old.part) -> \(new.post) \(new.part)")
+            check("\(act == "move" ? "move" : "width"): top post, \(layouts[Int(c.url.path.dropFirst(2))! % 5])", abs(new.place - old.place) < 0.1 ? nil : "\(c.feed.title) \(old.post) \(old.part) -> \(new.post) \(new.part)")
             check("\(act): unsent text and caret", new.text == old.text && new.caret == old.caret ? nil : "\(c.feed.title) \(old.text) \(old.caret) -> \(new.text) \(new.caret)")
             if old.focus { check("\(act): keyboard", new.focus ? nil : "\(c.feed.title) lost the keyboard to \(window.firstResponder.map { "\(type(of: $0))" } ?? "nothing")") }
         }
