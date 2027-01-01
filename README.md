@@ -143,7 +143,8 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
   A page that has not answered for 2 min is replaced by a fresh copy, which loses what was typed
   into it. A load still unfinished after 2 min no longer holds up the auto-refresh.
 - **Refresh now**: ⌘R or the toolbar ↻ button reloads every column, even one that is scrolled or
-  playing. Only a column holding unsent text is left alone, and its reload button turns orange. The
+  playing. Only a column holding unsent text is left alone, even if you typed it while the
+  refresh was under way, and its reload button turns orange. The
   button in a column header reloads that column without asking; it shows a spinner while loading,
   turns orange when a load failed, and its tooltip has the time of the last update.
 - **Links**: links to other sites open in your default browser, including the ones the
