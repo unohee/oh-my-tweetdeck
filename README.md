@@ -142,6 +142,8 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
 - **Compose** (⌘N toggles, ⌘↩ posts): pick targets; each shows its remaining length in that
   service's own counting. X is exact, the same number as X's own twitter-text 3.1.0 (CJK/emoji = 2,
   link = 23, "example.com" without https:// is a link too). Threads: emoji = UTF-8 bytes.
+  Post also stays off for more than 30 hashtags or 20 @ tags on Instagram, more than 5 different
+  links on Threads, and an image URL on a private network, because Meta refuses those.
 - **Accounts…** (⌘,): Threads and Instagram credentials.
 - **Hide ads** (toolbar 🚫 button, on by default): removes feed posts labelled Ad / Promoted /
   Sponsored (or 광고 / 스폰서 and a few other languages) in X, Threads and Instagram columns, and

@@ -98,7 +98,8 @@ final class AppModel: ObservableObject {
     }
 
     func problems(for service: Service) -> [DraftProblem] {
-        DraftValidator.problems(draft, for: service, canUpload: credentials.objectStorage != nil)
+        let storage = credentials.objectStorage
+        return DraftValidator.problems(draft, for: service, canUpload: storage != nil, uploadHost: storage?.publicBaseURL.host)
     }
 
     func isConfigured(_ service: Service) -> Bool {
