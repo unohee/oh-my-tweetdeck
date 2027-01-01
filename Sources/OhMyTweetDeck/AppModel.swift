@@ -13,7 +13,12 @@ final class AppModel: ObservableObject {
     @Published var draftText = "" { didSet { draftChanged() } }
     @Published var draftImageURL = "" { didSet { draftChanged() } }
     /// Local image file chosen in the compose panel.
-    @Published var draftAttachment: URL? { didSet { draftChanged() } }
+    @Published var draftAttachment: URL? {
+        didSet {
+            draftChanged()
+            saveDraft()
+        }
+    }
     @Published var isRewriting = false
     @Published var rewriteError: String?
     /// Text before the last AI rewrite, for Undo.
@@ -28,6 +33,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var saveError: String?
+    @Published private(set) var draftSaveError: String?
     /// Settings page to show next time the Settings window appears (`SettingsView.Page` raw value).
     @Published var settingsPageRequest: String?
 
@@ -37,6 +43,8 @@ final class AppModel: ObservableObject {
     private(set) lazy var composePanel = ComposePanelController(model: self)
     let store: ColumnStore
     let credentials: CredentialStore
+    private let drafts: DraftStore
+    private var draftSave: Task<Void, Never>?
 
     typealias OutcomeState = CrossPostSession.State
 
@@ -51,10 +59,22 @@ final class AppModel: ObservableObject {
          credentials: CredentialStore = KeychainCredentialStore(service: bundleID)) {
         self.store = store
         self.credentials = credentials
+        self.drafts = DraftStore(folder: store.fileURL.deletingLastPathComponent())
         self.columns = store.load()
         pool.feedFilter = feedFilter
+        if let saved = drafts.load() {
+            // Unlike a plain property, a @Published one runs its observers when assigned in init.
+            _draftText = Published(initialValue: saved.text)
+            _draftImageURL = Published(initialValue: saved.imageAddress)
+            _draftAttachment = Published(initialValue: saved.attachment)
+            _session = Published(initialValue: saved.session)
+        }
         let vault = pool.vault
-        AppDelegate.flushOnQuit = { await vault.saveNow() }
+        AppDelegate.flushOnQuit = { [weak self] in
+            self?.saveDraft()
+            self?.drafts.removeUnusedPictures()
+            await vault.saveNow()
+        }
     }
 
     private func persist() {
@@ -85,12 +105,40 @@ final class AppModel: ObservableObject {
     var outcomes: [Service: OutcomeState] { session.outcomes }
     var isPosting: Bool { session.isPosting }
 
-    func toggleTarget(_ service: Service) { session.toggle(service) }
+    func toggleTarget(_ service: Service) {
+        session.toggle(service)
+        saveDraft()
+    }
 
     var isDraftEmpty: Bool { draftText.isEmpty && draftImageURL.isEmpty && draftAttachment == nil }
 
     private func draftChanged() {
-        if isDraftEmpty { session.draftEmptied() }
+        if isDraftEmpty {
+            session.draftEmptied()
+            saveDraft()
+        } else if draftSave == nil {
+            draftSave = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { self?.saveDraft() }
+            }
+        }
+    }
+
+    private func saveDraft() {
+        draftSave?.cancel()
+        draftSave = nil
+        do {
+            try drafts.save(SavedDraft(text: draftText, imageAddress: draftImageURL, attachment: draftAttachment, session: session))
+            draftSaveError = nil
+        } catch {
+            draftSaveError = error.localizedDescription
+        }
+    }
+
+    private func willPublish(to service: Service) {
+        session.willPublish(to: service)
+        saveDraft()
+        if draftSaveError != nil { try? drafts.clear() }
     }
 
     var draft: PostDraft {
@@ -122,6 +170,7 @@ final class AppModel: ObservableObject {
         guard canPost else { return }
         var draft = self.draft
         draft.targets = session.begin()
+        saveDraft()
         let apiTargets = draft.targets.subtracting([.x])
         let publishers = credentials.configuredAPIPublishers()
         let storage = credentials.objectStorage
@@ -136,11 +185,13 @@ final class AppModel: ObservableObject {
                     return
                 }
             }
-            if draft.targets.contains(.x) { pendingXPost = PendingXPost(text: draft.text, image: image) }
+            if draft.targets.contains(.x) {
+                willPublish(to: .x)
+                pendingXPost = PendingXPost(text: draft.text, image: image)
+            }
 
             guard !apiTargets.isEmpty else { return }
             var apiDraft = draft
-            apiDraft.targets = apiTargets
             apiDraft.attachment = nil
             if apiDraft.imageURL == nil, let image, let storage {
                 do {
@@ -151,8 +202,13 @@ final class AppModel: ObservableObject {
                     return
                 }
             }
-            let results = await CrossPoster().post(apiDraft, using: publishers)
-            for (service, outcome) in results { finish(service, OutcomeState(outcome)) }
+            for service in apiTargets {
+                apiDraft.targets = [service]
+                Task { [apiDraft] in
+                    let results = await CrossPoster().post(apiDraft, using: publishers) { await self.willPublish(to: $0) }
+                    for (service, outcome) in results { finish(service, OutcomeState(outcome)) }
+                }
+            }
         }
     }
 
@@ -203,7 +259,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finish(_ service: Service, _ state: OutcomeState) {
-        guard session.finish(service, state) else { return }
+        guard session.finish(service, state) else { return saveDraft() }
         draftText = ""
         draftImageURL = ""
         draftAttachment = nil

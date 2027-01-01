@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Borderless panel that still takes keyboard focus (borderless windows refuse key by default).
@@ -21,6 +22,7 @@ final class ComposePanelController {
 
     private let model: AppModel
     private var panel: KeyablePanel?
+    private var deckIsUp: AnyCancellable?
 
     init(model: AppModel) {
         self.model = model
@@ -46,6 +48,12 @@ final class ComposePanelController {
         }
         panel.makeKeyAndOrderFront(nil)
         model.composeFocusRequest += 1
+    }
+
+    func showOnceDeckIsUp() {
+        guard NSApp.mainWindow == nil else { return show() }
+        deckIsUp = NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification).first()
+            .sink { [weak self] _ in self?.show() }
     }
 
     func hide() {

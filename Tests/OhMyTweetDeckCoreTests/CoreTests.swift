@@ -247,7 +247,7 @@ func formBody(_ request: URLRequest) -> [String: String] {
 struct StubPublisher: Publisher {
     let service: Service
     let fails: Bool
-    func publish(_ draft: PostDraft) async throws -> PublishReceipt {
+    func publish(_ draft: PostDraft, willPublish: @Sendable () async -> Void) async throws -> PublishReceipt {
         if fails { throw PublishError.containerFailed("boom") }
         return PublishReceipt(service: service, postID: "id-\(service.rawValue)")
     }

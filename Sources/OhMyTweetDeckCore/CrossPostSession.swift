@@ -17,9 +17,19 @@ public struct CrossPostSession: Equatable, Sendable {
     /// Services taken out of `targets` because this draft is, or may be, already there.
     public private(set) var delivered: Set<Service> = []
     public private(set) var outcomes: [Service: State] = [:]
+    private var publishing: Set<Service> = []
 
     public init(targets: Set<Service> = Set(Service.postTargets)) {
         self.targets = targets
+    }
+
+    init(targets: Set<Service>, outcomes: [Service: State]) {
+        self.outcomes = outcomes.filter { $0.value != .sending }
+        for (service, state) in self.outcomes {
+            if case .failed = state { continue }
+            delivered.insert(service)
+        }
+        self.targets = targets.subtracting(delivered)
     }
 
     public var isPosting: Bool { outcomes.values.contains(.sending) }
@@ -38,7 +48,29 @@ public struct CrossPostSession: Equatable, Sendable {
         guard !isPosting else { return [] }
         outcomes = outcomes.filter { delivered.contains($0.key) }
         for service in targets { outcomes[service] = .sending }
+        publishing = []
         return targets
+    }
+
+    /// From here on the service may have the post. A send cut off earlier, for example while the
+    /// picture uploads or the service prepares it, has put nothing out.
+    public mutating func willPublish(to service: Service) {
+        if outcomes[service] == .sending { publishing.insert(service) }
+    }
+
+    func ifCutOff() -> CrossPostSession {
+        var kept = self
+        for (service, state) in outcomes where state == .sending {
+            if publishing.contains(service) {
+                _ = kept.finish(service, .unconfirmed(PublishError.unconfirmed(service).description))
+            } else {
+                kept.outcomes[service] = nil
+            }
+        }
+        kept.outcomes = kept.outcomes.filter { service, state in
+            if case .failed = state { return true } else { return kept.delivered.contains(service) }
+        }
+        return kept
     }
 
     /// Records one service's result. Later reports for the same send are ignored. Returns true when
@@ -47,6 +79,7 @@ public struct CrossPostSession: Equatable, Sendable {
     public mutating func finish(_ service: Service, _ state: State) -> Bool {
         guard outcomes[service] == .sending, state != .sending else { return false }
         outcomes[service] = state
+        publishing.remove(service)
         switch state {
         case .posted, .unconfirmed:
             targets.remove(service)

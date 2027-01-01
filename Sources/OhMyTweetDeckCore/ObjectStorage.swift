@@ -126,8 +126,9 @@ public struct ObjectStorageUploader: Sendable {
                    region: config.region, date: date)
         let (body, response) = try await transport.send(request)
         guard (200..<300).contains(response.statusCode) else {
-            throw ObjectStorageError(status: response.statusCode,
-                                     message: String(decoding: body.prefix(300), as: UTF8.self))
+            // S3 repeats the access key id in some errors, and the message is shown and saved with the draft.
+            let message = String(decoding: body, as: UTF8.self).replacingOccurrences(of: config.accessKeyID, with: "(access key)")
+            throw ObjectStorageError(status: response.statusCode, message: String(message.prefix(300)))
         }
         let base = config.publicBaseURL.absoluteString.hasSuffix("/")
             ? String(config.publicBaseURL.absoluteString.dropLast()) : config.publicBaseURL.absoluteString
