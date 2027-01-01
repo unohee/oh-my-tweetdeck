@@ -152,17 +152,22 @@ final class AppModel: ObservableObject {
     }
 
     func problems(for service: Service) -> [DraftProblem] {
-        let storage = credentials.objectStorage
-        return DraftValidator.problems(draft, for: service, canUpload: storage != nil, uploadHost: storage?.publicBaseURL.host)
+        let storage = credentials.accounts.storage
+        return DraftValidator.problems(draft, for: service, canUpload: storage.value != nil, storageProblem: storage.problem)
     }
 
     func isConfigured(_ service: Service) -> Bool {
         switch service {
         case .x: return true // web session; login state is checked in the sheet
-        case .threads: return credentials.get(.threadsUserID) != nil && credentials.get(.threadsAccessToken) != nil
-        case .instagram: return credentials.get(.instagramUserID) != nil && credentials.get(.instagramAccessToken) != nil
+        case .threads: return credentials.accounts.threads.value != nil
+        case .instagram: return credentials.accounts.instagram.value != nil
         case .youtube: return false
         }
+    }
+
+    func setupProblem(for service: Service) -> String {
+        let problem = service == .threads ? credentials.accounts.threads.problem : credentials.accounts.instagram.problem
+        return problem.map { "\($0), see Accounts" } ?? "add API credentials in Accounts"
     }
 
     var canPost: Bool {
@@ -199,7 +204,6 @@ final class AppModel: ObservableObject {
 
             guard !apiTargets.isEmpty else { return }
             var apiDraft = draft
-            apiDraft.attachment = nil
             if apiDraft.imageURL == nil, let image, let storage {
                 do {
                     apiDraft.imageURL = try await ObjectStorageUploader(config: storage)

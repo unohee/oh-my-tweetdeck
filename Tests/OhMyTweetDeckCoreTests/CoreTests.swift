@@ -285,11 +285,11 @@ struct StubPublisher: Publisher {
 
 @Suite struct ObjectStorageTests {
     /// AWS's documented "GET Object" example (S3 SigV4 header auth).
-    @Test func sigV4MatchesAWSExample() {
+    @Test func sigV4MatchesAWSExample() throws {
         var request = URLRequest(url: URL(string: "https://examplebucket.s3.amazonaws.com/test.txt")!)
         request.httpMethod = "GET"
         request.setValue("bytes=0-9", forHTTPHeaderField: "Range")
-        SigV4.sign(&request, accessKeyID: "AKIAIOSFODNN7EXAMPLE",
+        try SigV4.sign(&request, accessKeyID: "AKIAIOSFODNN7EXAMPLE",
                    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
                    region: "us-east-1", date: Date(timeIntervalSince1970: 1_369_353_600))  // 2013-05-24
         #expect(request.value(forHTTPHeaderField: "Authorization") ==

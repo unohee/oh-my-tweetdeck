@@ -152,7 +152,9 @@ serves a signed appcast on 127.0.0.1, and lets Sparkle's own updater (driven by 
   link = 23, "example.com" without https:// is a link too). Threads: emoji = UTF-8 bytes.
   Post also stays off for more than 30 hashtags or 20 @ tags on Instagram, more than 5 different
   links on Threads, and an image URL on a private network, because Meta refuses those.
-- **Accounts…** (⌘,): Threads and Instagram credentials.
+- **Accounts…** (⌘,): Threads and Instagram credentials, image storage and the AI server. *Ready* means the app
+  can send with what is typed there. Line breaks, quotes, a missing `https://` or a bucket that is also in the
+  endpoint are understood; anything else that cannot work is named under the title, with its field.
 - **Hide ads** (toolbar 🚫 button, on by default): removes feed posts labelled Ad / Promoted /
   Sponsored (or 광고 / 스폰서 and a few other languages) in X, Threads and Instagram columns, and
   the feed-ad slots of YouTube. It matches the label text, not class names, so it survives layout
@@ -206,6 +208,8 @@ Sources/OhMyTweetDeckCore/   UI-free logic, unit-tested
   Publishers.swift           Threads / Instagram publishers, X web intent, CrossPoster
   XPostTracker.swift         what became of a post made in x.com's composer
   Credentials.swift          Keychain credential store
+  AccountSettings.swift      what is ready in Accounts and what is wrong; TypedValue.swift reads one
+                             field, BucketPlace.swift finds where uploads go and are read
 Sources/OhMyTweetDeck/       SwiftUI + WKWebView app
 Tests/OhMyTweetDeckCoreTests/
 scripts/build-app.sh         wraps the SwiftPM binary into a .app
@@ -227,7 +231,11 @@ scripts/release.sh           publishes the GitHub Release for the Info.plist ver
   X takes only a file and Threads and Instagram only a URL, so one post with an image on X and on
   either of them needs the storage below.
 - Instagram and Threads fetch images from a public URL. To attach a file for them, set up your own
-  S3-compatible storage in Accounts; the app uploads the file there as a JPEG.
+  S3-compatible storage in Accounts; the app uploads the file there as a JPEG. The bucket must be
+  public. The app cannot see that beforehand; when a service cannot use the picture, the composer gives
+  the address to open.
+- An AI server can be reached over plain `http://` only on your own network (`localhost`, `.local`, private
+  addresses). macOS blocks it elsewhere, Tailscale's 100.x addresses included; use `https://` there.
 - Threads/Instagram tokens are pasted manually; there is no OAuth flow or token refresh yet.
 - Sign-in buttons that open a popup window (Google, Apple, Facebook) may not complete inside a
   column; use the site's own username/password login.

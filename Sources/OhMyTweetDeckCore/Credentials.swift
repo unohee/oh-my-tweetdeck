@@ -81,42 +81,23 @@ public final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable
 }
 
 extension CredentialStore {
-    /// API publishers that have complete credentials. X is handled by the web-session route.
+    public var accounts: AccountSettings { AccountSettings(get) }
+
+    /// API publishers that are ready in Accounts. X is handled by the web-session route.
     public func configuredAPIPublishers(transport: HTTPTransport = URLSession.shared) -> [Publisher] {
         var publishers: [Publisher] = []
-        if let id = get(.threadsUserID), let token = get(.threadsAccessToken) {
-            publishers.append(ThreadsPublisher(userID: id, accessToken: token, transport: transport))
+        if let account = accounts.threads.value {
+            publishers.append(ThreadsPublisher(userID: account.userID, accessToken: account.accessToken, transport: transport))
         }
-        if let id = get(.instagramUserID), let token = get(.instagramAccessToken) {
-            publishers.append(InstagramPublisher(userID: id, accessToken: token, transport: transport))
+        if let account = accounts.instagram.value {
+            publishers.append(InstagramPublisher(userID: account.userID, accessToken: account.accessToken, transport: transport))
         }
         return publishers
     }
-}
 
-extension CredentialStore {
-    /// Object storage for attachments, when every field is present and the URLs parse.
-    public var objectStorage: ObjectStorageConfig? {
-        guard let endpoint = get(.storageEndpoint).flatMap(URL.init(string:)), endpoint.scheme == "https",
-              let bucket = get(.storageBucket), let keyID = get(.storageAccessKeyID),
-              let secret = get(.storageSecretAccessKey),
-              let publicBase = get(.storagePublicBaseURL).flatMap(URL.init(string:)), publicBase.scheme == "https"
-        else { return nil }
-        return ObjectStorageConfig(endpoint: endpoint, region: get(.storageRegion) ?? "auto", bucket: bucket,
-                                   accessKeyID: keyID, secretAccessKey: secret, publicBaseURL: publicBase)
-    }
+    /// Object storage for attachments, when it is ready in Accounts.
+    public var objectStorage: ObjectStorageConfig? { accounts.storage.value }
 
-    /// The AI provider for draft rewrites, when a model is chosen (and a key, if it needs one).
-    public var aiProvider: AIProvider? {
-        let kind = get(.aiProvider).flatMap(AIProvider.Kind.init(rawValue:)) ?? .openRouter
-        guard let base = (get(.aiBaseURL) ?? kind.defaultBaseURL).nonEmpty.flatMap(URL.init(string:)),
-              let model = get(.aiModel) else { return nil }
-        let key = get(.aiAPIKey)
-        if kind.needsKey && key == nil { return nil }
-        return AIProvider(kind: kind, baseURL: base, apiKey: key, model: model)
-    }
-}
-
-extension String {
-    var nonEmpty: String? { isEmpty ? nil : self }
+    /// The AI provider for draft rewrites, when it is ready in Accounts.
+    public var aiProvider: AIProvider? { accounts.ai.value }
 }
