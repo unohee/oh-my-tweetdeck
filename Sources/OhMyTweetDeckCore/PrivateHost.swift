@@ -1,6 +1,5 @@
 import Foundation
 
-/// Hosts that only this Mac or its own network can reach, so a service cannot fetch an image there.
 enum PrivateHost {
     static func contains(_ host: String) -> Bool {
         var name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))

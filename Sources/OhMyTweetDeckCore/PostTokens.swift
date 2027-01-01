@@ -1,6 +1,5 @@
 import Foundation
 
-/// The hashtags, @ tags and links of a post, as far as Meta's limits count them.
 enum PostTokens {
     static func hashtagCount(in text: String) -> Int {
         ranges(of: hashtags, in: withoutLinks(text)).reduce(0) { $0 + $1.filter { $0 == "#" }.count }
