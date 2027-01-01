@@ -14,14 +14,11 @@ final class CookieVault: NSObject, WKHTTPCookieStoreObserver {
     private let account = "web.cookies"
     private let store: WKHTTPCookieStore
     private var saveTask: Task<Void, Never>?
-    /// Saves run one after the other: one that reads while another puts the logins back would save half of them.
     private var lastSave: Task<Void, Never>?
     private var hasUnsavedChange = false
     private(set) var restored = false
-    /// What the Keychain holds; nil when it refused to say, and then it is left alone.
     private var saved: [HTTPCookie]?
-    /// Values the site renewed or logged out, and when that was saved. WebKit writes its own file about 2 s after a
-    /// change, so these can come back from it.
+    /// WebKit writes its own file about 2 s after a change, so a replaced value can come back from it.
     private var replaced: [String: Date] = [:]
     private static let replacedKey = "OhMyTweetDeckReplaced"
     /// Measured 2027-01-01 on macOS 26.5: every data store shares one network process. When it dies, the
@@ -56,13 +53,11 @@ final class CookieVault: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
-    /// A saved session cookie also replaces a dated one of the same name: that is the copy 0.2.0 left on disk.
     private func restoreSaved() async {
         (saved, replaced) = loadSnapshot()
         await putBack { $1 == nil || $0.expiresDate == nil && $1 != $0.value }
     }
 
-    /// `isMissing` gets a saved cookie and the value the store holds for it.
     private func putBack(_ isMissing: (HTTPCookie, String?) -> Bool) async {
         for cookie in await store.allCookies() where replaced[Self.version(cookie)] != nil {
             await store.deleteCookie(cookie)
@@ -84,7 +79,6 @@ final class CookieVault: NSObject, WKHTTPCookieStoreObserver {
         return await Self.canary.httpCookieStore.allCookies().isEmpty
     }
 
-    /// Nil when WebKit's network process keeps dying.
     private func currentCookies() async -> [HTTPCookie]? {
         for _ in 0..<5 {
             let cookies = await store.allCookies()
@@ -178,7 +172,6 @@ final class CookieVault: NSObject, WKHTTPCookieStoreObserver {
          kSecAttrAccount as String: account]
     }
 
-    /// Empty when nothing was saved yet, nil when the Keychain refuses.
     private func readKeychain() -> Data? {
         var q = baseQuery
         q[kSecReturnData as String] = true
