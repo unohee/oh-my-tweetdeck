@@ -152,17 +152,23 @@ final class AppModel: ObservableObject {
     }
 
     func problems(for service: Service) -> [DraftProblem] {
-        let storage = credentials.objectStorage
-        return DraftValidator.problems(draft, for: service, canUpload: storage != nil, uploadHost: storage?.publicBaseURL.host)
+        let storage = credentials.accounts.storage
+        return DraftValidator.problems(draft, for: service, canUpload: storage.value != nil, storageProblem: storage.problem)
     }
 
     func isConfigured(_ service: Service) -> Bool {
         switch service {
         case .x: return true // web session; login state is checked in the sheet
-        case .threads: return credentials.get(.threadsUserID) != nil && credentials.get(.threadsAccessToken) != nil
-        case .instagram: return credentials.get(.instagramUserID) != nil && credentials.get(.instagramAccessToken) != nil
+        case .threads: return credentials.accounts.threads.value != nil
+        case .instagram: return credentials.accounts.instagram.value != nil
         case .youtube: return false
         }
+    }
+
+    /// Why a service that is not configured cannot be posted to.
+    func setupProblem(for service: Service) -> String {
+        let problem = service == .threads ? credentials.accounts.threads.problem : credentials.accounts.instagram.problem
+        return problem.map { "\($0), see Accounts" } ?? "add API credentials in Accounts"
     }
 
     var canPost: Bool {
@@ -200,10 +206,13 @@ final class AppModel: ObservableObject {
             guard !apiTargets.isEmpty else { return }
             var apiDraft = draft
             apiDraft.attachment = nil
+            var uploaded: (uploader: ObjectStorageUploader, url: URL)?
             if apiDraft.imageURL == nil, let image, let storage {
                 do {
-                    apiDraft.imageURL = try await ObjectStorageUploader(config: storage)
-                        .upload(image, key: ObjectStorageUploader.attachmentKey(), contentType: "image/jpeg")
+                    let uploader = ObjectStorageUploader(config: storage)
+                    let url = try await uploader.upload(image, key: ObjectStorageUploader.attachmentKey(), contentType: "image/jpeg")
+                    apiDraft.imageURL = url
+                    uploaded = (uploader, url)
                 } catch {
                     for service in apiTargets { finish(service, .failed("\(error)")) }
                     return
@@ -211,9 +220,13 @@ final class AppModel: ObservableObject {
             }
             for service in apiTargets {
                 apiDraft.targets = [service]
-                Task { [apiDraft] in
+                Task { [apiDraft, uploaded] in
                     let results = await CrossPoster().post(apiDraft, using: publishers) { await self.willPublish(to: $0) }
-                    for (service, outcome) in results { finish(service, OutcomeState(outcome)) }
+                    for (service, outcome) in results {
+                        var state = OutcomeState(outcome)
+                        if case .failed = state, let uploaded, let why = await uploaded.uploader.readingProblem(uploaded.url) { state = .failed(why) }
+                        finish(service, state)
+                    }
                 }
             }
         }

@@ -9,6 +9,15 @@ enum PrivateHost {
         return !name.isEmpty && (!name.contains(".") || name.hasSuffix(".local") || name.hasSuffix(".localhost"))
     }
 
+    /// Whether App Transport Security lets an app without exceptions of its own open http:// on `host`.
+    /// It counts neither 100.64.0.0/10 (Tailscale), 0.0.0.0/8, *.localhost nor short forms such as 127.1
+    /// as local; measured on macOS 26 with testing/run_ats_probe.sh.
+    static func allowsPlainHTTP(_ host: String) -> Bool {
+        guard contains(host), !host.lowercased().hasSuffix(".localhost") else { return false }
+        guard let address = ipv4(host) else { return true }
+        return host.split(separator: ".").count == 4 && address >> 24 != 0 && address >> 22 != 0x6440_0000 >> 22
+    }
+
     /// `inet_aton` also reads the short and hexadecimal forms that curl accepts, such as 127.1.
     private static func ipv4(_ name: String) -> UInt32? {
         var address = in_addr()

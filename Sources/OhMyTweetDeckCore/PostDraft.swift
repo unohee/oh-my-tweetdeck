@@ -47,7 +47,7 @@ public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
     case imageAddressUnreadable
     case imageHostPrivate
     case imageStorageMissing
-    case imageStoragePrivate
+    case imageStorageUnusable(String)
     case notPostable
 
     public var description: String {
@@ -62,7 +62,7 @@ public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
         case .imageAddressUnreadable: return "Cannot read the image URL"
         case .imageHostPrivate: return "Image URL is on a private network, it must be public"
         case .imageStorageMissing: return "Set up image storage in Accounts to send a file here"
-        case .imageStoragePrivate: return "Image storage has a public URL on a private network, change it in Accounts"
+        case .imageStorageUnusable(let why): return "\(why), see Image storage in Accounts"
         case .notPostable: return "Watch-only service"
         }
     }
@@ -71,9 +71,9 @@ public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
 public enum DraftValidator {
     /// Problems that block posting `draft` to `service`. Empty means OK.
     /// `canUpload`: object storage is configured, so a local attachment can become a public URL.
-    /// `uploadHost`: the host of that URL, when it is known.
+    /// `storageProblem`: why it is not, when something was typed there.
     public static func problems(_ draft: PostDraft, for service: Service, canUpload: Bool = true,
-                                uploadHost: String? = nil) -> [DraftProblem] {
+                                storageProblem: String? = nil) -> [DraftProblem] {
         guard service.isPostTarget else { return [.notPostable] }
         var problems: [DraftProblem] = []
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,8 +92,7 @@ public enum DraftValidator {
         if draft.hasUnreadableImageAddress { problems.append(.imageAddressUnreadable) }
         // Graph API services need a URL; a file alone only works if it can be uploaded.
         let needsUpload = service != .x && draft.imageURL == nil && draft.attachment != nil
-        if needsUpload && !canUpload { problems.append(.imageStorageMissing) }
-        if needsUpload, canUpload, let uploadHost, PrivateHost.contains(uploadHost) { problems.append(.imageStoragePrivate) }
+        if needsUpload && !canUpload { problems.append(storageProblem.map(DraftProblem.imageStorageUnusable) ?? .imageStorageMissing) }
         switch service {
         case .instagram:
             if !draft.hasImage && !draft.hasUnreadableImageAddress { problems.append(.imageRequired) }

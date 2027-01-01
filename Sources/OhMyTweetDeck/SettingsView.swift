@@ -109,18 +109,18 @@ struct SettingsView: View {
             }
 
             Card(accent: Service.threads.accent, name: "Threads",
-                 pill: ready(.threadsUserID, .threadsAccessToken),
+                 pill: Status(accounts.threads).pill, problem: accounts.threads.problem,
                  help: ("Get a token", "https://developers.facebook.com/docs/threads/get-started")) {
-                FieldRow("User ID", text: binding(.threadsUserID), prompt: "numeric Threads user ID")
-                SecretRow("Access token", text: binding(.threadsAccessToken),
+                FieldRow(CredentialKey.threadsUserID.label, text: binding(.threadsUserID), prompt: "numeric Threads user ID")
+                SecretRow(CredentialKey.threadsAccessToken.label, text: binding(.threadsAccessToken),
                           hint: "needs threads_basic and threads_content_publish")
             }
 
             Card(accent: Service.instagram.accent, name: "Instagram",
-                 pill: ready(.instagramUserID, .instagramAccessToken),
+                 pill: Status(accounts.instagram).pill, problem: accounts.instagram.problem,
                  help: ("Get a token", "https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login")) {
-                FieldRow("Account ID", text: binding(.instagramUserID), prompt: "professional account ID")
-                SecretRow("Access token", text: binding(.instagramAccessToken),
+                FieldRow(CredentialKey.instagramUserID.label, text: binding(.instagramUserID), prompt: "professional account ID")
+                SecretRow(CredentialKey.instagramAccessToken.label, text: binding(.instagramAccessToken),
                           hint: "needs instagram_business_content_publish")
                 Text("Instagram API with Instagram Login. Business and Creator accounts only; every post needs an image.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -133,17 +133,17 @@ struct SettingsView: View {
             PageHeader(title: "Image storage",
                        subtitle: "Threads and Instagram fetch images from a public URL. Attached files are uploaded here as JPEGs; X gets the file directly.")
             Card(symbol: "externaldrive.badge.icloud", name: "S3-compatible bucket",
-                 pill: status(of: .storage).pill,
+                 pill: status(of: .storage).pill, problem: accounts.storage.problem,
                  help: ("Cloudflare R2 setup", "https://developers.cloudflare.com/r2/")) {
-                FieldRow("Endpoint", text: binding(.storageEndpoint), prompt: "https://<account>.r2.cloudflarestorage.com")
+                FieldRow(CredentialKey.storageEndpoint.label, text: binding(.storageEndpoint), prompt: "https://<account>.r2.cloudflarestorage.com")
                 HStack(spacing: 12) {
-                    FieldRow("Bucket", text: binding(.storageBucket), prompt: "my-bucket")
-                    FieldRow("Region", text: binding(.storageRegion), prompt: "auto")
+                    FieldRow(CredentialKey.storageBucket.label, text: binding(.storageBucket), prompt: "my-bucket")
+                    FieldRow(CredentialKey.storageRegion.label, text: binding(.storageRegion), prompt: "auto")
                         .frame(width: 140)
                 }
-                FieldRow("Access key ID", text: binding(.storageAccessKeyID), prompt: "")
-                SecretRow("Secret access key", text: binding(.storageSecretAccessKey))
-                FieldRow("Public URL", text: binding(.storagePublicBaseURL), prompt: "https://pub-….r2.dev or your domain")
+                FieldRow(CredentialKey.storageAccessKeyID.label, text: binding(.storageAccessKeyID), prompt: "")
+                SecretRow(CredentialKey.storageSecretAccessKey.label, text: binding(.storageSecretAccessKey))
+                FieldRow(CredentialKey.storagePublicBaseURL.label, text: binding(.storagePublicBaseURL), prompt: "https://pub-….r2.dev or your domain")
                 Text("The bucket must allow public reads. Uploaded files stay until you delete them.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -154,19 +154,19 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "AI assistant",
                        subtitle: "Rewrites your draft from the ✦ menu in the compose panel. Only the draft text is sent, and only when you pick a rewrite.")
-            Card(symbol: "sparkles", name: provider.displayName, pill: status(of: .ai).pill,
+            Card(symbol: "sparkles", name: provider.displayName, pill: status(of: .ai).pill, problem: accounts.ai.problem,
                  help: provider == .openRouter ? ("Get an API key", "https://openrouter.ai/keys") : nil) {
                 Picker("Provider", selection: providerBinding) {
                     ForEach(AIProvider.Kind.allCases) { Text($0.displayName).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                FieldRow("Base URL", text: binding(.aiBaseURL), prompt: provider.defaultBaseURL)
+                FieldRow(CredentialKey.aiBaseURL.label, text: binding(.aiBaseURL), prompt: provider.defaultBaseURL)
                 if provider != .ollama {
-                    SecretRow(provider == .openRouter ? "API key" : "API key (optional)", text: binding(.aiAPIKey))
+                    SecretRow(CredentialKey.aiAPIKey.label + (provider.needsKey ? "" : " (optional)"), text: binding(.aiAPIKey))
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    FieldRow("Model", text: binding(.aiModel),
+                    FieldRow(CredentialKey.aiModel.label, text: binding(.aiModel),
                              prompt: provider == .ollama ? "e.g. llama3.2" : "e.g. openrouter/auto")
                     Menu {
                         if models.isEmpty { Text(modelsMessage ?? "Press Load first") }
@@ -289,11 +289,21 @@ struct SettingsView: View {
     // MARK: Status
 
     private enum Status {
-        case ready, partial, empty
+        case ready, partial, unusable, empty
+
+        init<Value>(_ setup: AccountSetup<Value>) {
+            switch setup {
+            case .ready: self = .ready
+            case .incomplete: self = .partial
+            case .unusable: self = .unusable
+            case .empty: self = .empty
+            }
+        }
+
         var color: Color {
             switch self {
             case .ready: return .green
-            case .partial: return .orange
+            case .partial, .unusable: return .orange
             case .empty: return Color.secondary.opacity(0.45)
             }
         }
@@ -301,35 +311,24 @@ struct SettingsView: View {
             switch self {
             case .ready: return .good("Ready")
             case .partial: return .warn("Incomplete")
+            case .unusable: return .warn("Needs a fix")
             case .empty: return .none("Not set up")
             }
         }
     }
 
-    private func filled(_ keys: CredentialKey...) -> Int {
-        keys.filter { !(values[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }.count
-    }
+    private var accounts: AccountSettings { AccountSettings { values[$0] } }
 
     private func status(of page: Page) -> Status {
         switch page {
         case .accounts:
-            let t = filled(.threadsUserID, .threadsAccessToken), i = filled(.instagramUserID, .instagramAccessToken)
-            return (t == 2 && i == 2) ? .ready : (t + i > 0 ? .partial : .empty)
-        case .storage:
-            let n = filled(.storageEndpoint, .storageBucket, .storageAccessKeyID, .storageSecretAccessKey, .storagePublicBaseURL)
-            return n == 5 ? .ready : (n > 0 ? .partial : .empty)
-        case .ai:
-            let needsKey = provider == .openRouter
-            if filled(.aiModel) == 0 { return filled(.aiAPIKey) > 0 ? .partial : .empty }
-            return (needsKey && filled(.aiAPIKey) == 0) ? .partial : .ready
-        case .filter:
-            return filterDraft.enabled ? .ready : .empty
+            let services = [Status(accounts.threads), Status(accounts.instagram)]
+            if services.contains(.unusable) { return .unusable }
+            return Set(services).count == 1 ? services[0] : .partial
+        case .storage: return Status(accounts.storage)
+        case .ai: return Status(accounts.ai)
+        case .filter: return filterDraft.enabled ? .ready : .empty
         }
-    }
-
-    private func ready(_ keys: CredentialKey...) -> Pill {
-        let n = keys.filter { !(values[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }.count
-        return n == keys.count ? .good("Ready") : (n > 0 ? .warn("Incomplete") : .none("Not set up"))
     }
 
     // MARK: State
@@ -381,10 +380,12 @@ struct SettingsView: View {
     }
 
     private func loadModels() {
-        let base = (values[.aiBaseURL] ?? "").isEmpty ? provider.defaultBaseURL : values[.aiBaseURL]!
-        guard let url = URL(string: base.trimmingCharacters(in: .whitespaces)) else { modelsMessage = "Invalid base URL"; return }
-        let key = values[.aiAPIKey]?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let assistant = DraftAssistant(provider: AIProvider(kind: provider, baseURL: url, apiKey: key, model: ""))
+        guard let server = accounts.aiServer.value else {
+            models = []
+            modelsMessage = accounts.aiServer.problem ?? "\(CredentialKey.aiBaseURL.label) still empty"
+            return
+        }
+        let assistant = DraftAssistant(provider: server)
         modelsMessage = "Loading…"
         Task {
             do {
@@ -432,13 +433,14 @@ private struct Card<Content: View>: View {
     var symbol: String?
     let name: String
     let pill: Pill
+    var problem: String?
     var help: (String, String)?
     @ViewBuilder var content: Content
 
     init(accent: Color? = nil, symbol: String? = nil, name: String, pill: Pill,
-         help: (String, String)? = nil, @ViewBuilder content: () -> Content) {
+         problem: String? = nil, help: (String, String)? = nil, @ViewBuilder content: () -> Content) {
         self.accent = accent; self.symbol = symbol; self.name = name
-        self.pill = pill; self.help = help; self.content = content()
+        self.pill = pill; self.problem = problem; self.help = help; self.content = content()
     }
 
     var body: some View {
@@ -465,6 +467,10 @@ private struct Card<Content: View>: View {
                         Label(help.0, systemImage: "arrow.up.right").font(.caption)
                     }
                 }
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             content
         }

@@ -74,13 +74,12 @@ import Testing
         #expect(problems("hi", .x, image: "https://\(host)/a.jpg") == [])
     }
 
-    @Test func fileIsNotOfferedThroughStorageThatIsPrivate() {
+    @Test func fileIsNotOfferedThroughStorageThatCannotBeUsed() {
         let draft = PostDraft(text: "hi", attachment: URL(fileURLWithPath: "/tmp/a.png"), targets: [.threads])
-        func problems(_ service: Service, _ host: String) -> [DraftProblem] { DraftValidator.problems(draft, for: service, uploadHost: host) }
-        #expect(problems(.threads, "192.168.0.10") == [.imageStoragePrivate])
-        #expect(problems(.instagram, "minio.local") == [.imageStoragePrivate])
-        #expect(problems(.threads, "img.e.com") == [])
-        #expect(problems(.x, "192.168.0.10") == [])
+        func problems(_ service: Service, _ why: String?) -> [DraftProblem] { DraftValidator.problems(draft, for: service, canUpload: false, storageProblem: why) }
+        #expect(problems(.threads, "Endpoint has no server name") == [.imageStorageUnusable("Endpoint has no server name")])
+        #expect(problems(.instagram, nil) == [.imageStorageMissing])
+        #expect(problems(.x, "Endpoint has no server name") == [])
     }
 
     @Test(arguments: ["e.com", "10.e.com", "localhost.e.com", "nas.local.e.com", "192-168-1-5.e.com", "9.255.255.255", "11.0.0.7",

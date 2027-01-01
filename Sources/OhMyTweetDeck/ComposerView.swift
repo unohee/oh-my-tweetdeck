@@ -116,7 +116,7 @@ private struct StatusLine: View {
         } else if !model.outcomes.isEmpty {
             Label(summary, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else if let (service, text, color) = firstIssue {
-            Text("\(service.displayName): \(text)").foregroundStyle(color)
+            Text("\(service.displayName): \(text)").foregroundStyle(color).lineLimit(1).help(text)
         } else {
             Text(" ")
         }
@@ -146,7 +146,7 @@ private struct StatusLine: View {
 
     private var firstIssue: (Service, String, Color)? {
         for service in Service.postTargets where model.targets.contains(service) {
-            if !model.isConfigured(service) { return (service, "add API credentials in Accounts", .orange) }
+            if !model.isConfigured(service) { return (service, model.setupProblem(for: service), .orange) }
             if let problem = model.problems(for: service).first, !model.isDraftEmpty {
                 return (service, problem.description, .red)
             }
@@ -279,6 +279,7 @@ private struct AIMenu: View {
     var body: some View {
         Menu {
             if model.credentials.aiProvider == nil {
+                if let problem = model.credentials.accounts.ai.problem { Text(problem) }
                 Button("Set up AI in Accounts…") {
                     NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
                 }

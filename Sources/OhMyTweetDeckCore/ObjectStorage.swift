@@ -38,7 +38,8 @@ public enum SigV4 {
     /// Adds `x-amz-date`, `x-amz-content-sha256` and `Authorization` to `request`.
     /// Every header already on the request is signed along with `host`.
     public static func sign(_ request: inout URLRequest, accessKeyID: String, secretAccessKey: String,
-                            region: String, service: String = "s3", date: Date = Date()) {
+                            region: String, service: String = "s3", date: Date = Date()) throws {
+        guard let url = request.url, let host = url.host, !host.isEmpty else { throw URLError(.badURL) }
         let body = request.httpBody ?? Data()
         let payloadHash = hex(SHA256.hash(data: body))
         let amzDate = timestamp(date, "yyyyMMdd'T'HHmmss'Z'")
@@ -46,12 +47,11 @@ public enum SigV4 {
         request.setValue(amzDate, forHTTPHeaderField: "x-amz-date")
         request.setValue(payloadHash, forHTTPHeaderField: "x-amz-content-sha256")
 
-        let url = request.url!
         var headers: [String: String] = [:]
         for (k, v) in request.allHTTPHeaderFields ?? [:] {
             headers[k.lowercased()] = v.trimmingCharacters(in: .whitespaces)
         }
-        headers["host"] = url.port.map { "\(url.host!):\($0)" } ?? url.host!
+        headers["host"] = url.port.map { "\(host):\($0)" } ?? host
         let names = headers.keys.sorted()
         let canonicalHeaders = names.map { "\($0):\(headers[$0]!)\n" }.joined()
         let signedHeaders = names.joined(separator: ";")
@@ -122,7 +122,7 @@ public struct ObjectStorageUploader: Sendable {
         request.httpMethod = "PUT"
         request.httpBody = data
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        SigV4.sign(&request, accessKeyID: config.accessKeyID, secretAccessKey: config.secretAccessKey,
+        try SigV4.sign(&request, accessKeyID: config.accessKeyID, secretAccessKey: config.secretAccessKey,
                    region: config.region, date: date)
         let (body, response) = try await transport.send(request)
         guard (200..<300).contains(response.statusCode) else {
@@ -133,6 +133,14 @@ public struct ObjectStorageUploader: Sendable {
         let base = config.publicBaseURL.absoluteString.hasSuffix("/")
             ? String(config.publicBaseURL.absoluteString.dropLast()) : config.publicBaseURL.absoluteString
         return URL(string: base + "/" + encodedKey)!
+    }
+
+    /// Why a service could not fetch `url`, an address that `upload` returned, or nil when it can be read from here.
+    public func readingProblem(_ url: URL) async -> String? {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.timeoutInterval = 15
+        guard let (_, response) = try? await transport.send(request), [401, 403, 404, 410].contains(response.statusCode) else { return nil }
+        return "The picture was uploaded, but Public URL does not show it (HTTP \(response.statusCode)). Check it and the bucket's public access in Accounts"
     }
 
     /// Object key for a new attachment: dated prefix plus a random name, so URLs are not guessable.

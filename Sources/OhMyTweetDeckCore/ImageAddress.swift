@@ -7,28 +7,12 @@ public enum ImageAddress: Equatable, Sendable {
     case unreadable
 
     public init(typed: String) {
-        let text = Self.unwrapped(typed)
+        let text = TypedValue.unwrapped(typed)
         guard !text.isEmpty else { self = .none; return }
         self = Self.parse(text).map(ImageAddress.url) ?? .unreadable
     }
 
-    private static let wrappers: [Character: Character] = [
-        "\"": "\"", "'": "'", "`": "`", "<": ">", "(": ")", "[": "]",
-        "\u{201C}": "\u{201D}", "\u{2018}": "\u{2019}", "\u{201E}": "\u{201C}", "\u{AB}": "\u{BB}",
-        "\u{300C}": "\u{300D}", "\u{300E}": "\u{300F}", "\u{3008}": "\u{3009}", "\u{300A}": "\u{300B}",
-    ]
-
-    private static let blanks = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
-
-    private static func unwrapped(_ typed: String) -> String {
-        var text = typed.trimmingCharacters(in: blanks)
-        while text.count > 1, let first = text.first, let closing = wrappers[first], text.last == closing {
-            text = String(text.dropFirst().dropLast()).trimmingCharacters(in: blanks)
-        }
-        return text
-    }
-
-    private static func parse(_ text: String) -> URL? {
+    static func parse(_ text: String) -> URL? {
         let pastedAddresses = text.split(whereSeparator: \.isWhitespace).filter { $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://") }
         guard pastedAddresses.count < 2 else { return nil }
         // https://url.spec.whatwg.org/#concept-basic-url-parser: "Remove all ASCII tab or newline from input."
