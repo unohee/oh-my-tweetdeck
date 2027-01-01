@@ -38,7 +38,6 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     private var links: [UUID: LinkFollower] = [:]
     private var recovery: [UUID: ColumnRecovery] = [:]
     private var lostPages: [UUID: URL] = [:]
-    /// Columns with a refresh under way that unsent text still stops.
     private var draftSafeRefreshes: Set<UUID> = []
     let status = RefreshStatus()
 
@@ -347,7 +346,6 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         open(destination, in: webView, id: id)
     }
 
-    /// The new page replaces the old one once this allows it: the last moment to find text typed since the refresh began.
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         guard navigationResponse.canShowMIMEType else { return decisionHandler(.cancel) }
