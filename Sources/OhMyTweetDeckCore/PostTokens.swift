@@ -18,13 +18,11 @@ enum PostTokens {
         var description: String { rawValue }
     }
 
-    /// The distinct links, mentions and hashtags, one list per `Kind`, each as written but without the
-    /// punctuation or the particle that is joined to it.
     static func all(in text: String) -> [[String]] {
         let full = text.matches(of: links).map { withoutJoinedWords(text[$0]) }
         var rest = blanking(full.map { $0.startIndex..<$0.endIndex } + text.matches(of: emails), in: text)
         var bare: [Substring] = []
-        for start in XTextLength.links(in: rest).map(\.lowerBound) where bare.last.map({ $0.endIndex <= start }) ?? true {
+        for start in XTextLength.links(inComposed: rest).map(\.lowerBound) where bare.last.map({ $0.endIndex <= start }) ?? true {
             if let link = bareLink(in: rest[start...]) { bare.append(link) }
         }
         let bareLinks = bare.map(String.init)
@@ -40,9 +38,7 @@ enum PostTokens {
     }
 
     private static let emails = regex(#"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*[A-Za-z0-9_%+\-]@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+"#)
-    /// A name goes on after a dot only in small letters, so "@jane.Great" is a name and a sentence.
     private static let writtenMentions = regex(#"(?<![A-Za-z0-9_%+\-/@＠])[@＠][A-Za-z0-9_]+(?:\.[a-z0-9_]+)*"#)
-    /// An emoji joined to the end of a hashtag is not part of it, one right after the "#" is.
     private static let writtenHashtags = regex(
         #"(?<![A-Za-z0-9_&/])(?:[#＃](?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_\x{200C}\x{200D}]*|\p{So}[\p{So}\p{Sk}\x{200D}\x{FE0F}]*))+"#)
 
@@ -61,13 +57,14 @@ enum PostTokens {
         guard let match = absolute.matches(of: links).first, match.lowerBound == absolute.startIndex else { return nil }
         let link = word.prefix(withoutJoinedWords(absolute[match]).count - "https://".count)
         let host = link.prefix { !"/?#:".contains($0) }
-        // "It is done.Now rest" holds a domain by the letter, and a missing space by sense.
-        guard let top = host.split(separator: ".").last, !(top.first!.isUppercase && top.dropFirst().contains(where: \.isLowercase)) else { return nil }
+        guard let top = host.split(separator: ".").last, !startsSentence(top) else { return nil }
         return link
     }
 
-    /// Ends a link before words of a script without spaces or with particles that are joined to it, as
-    /// in "https://e.com/a에서". A path segment that starts in such a script belongs to the link.
+    private static func startsSentence(_ word: Substring) -> Bool {
+        word.first!.isUppercase && word.dropFirst().contains(where: \.isLowercase)
+    }
+
     private static func withoutJoinedWords(_ link: Substring) -> Substring {
         let link = trimmed(link)
         let scheme = link.range(of: "://")?.upperBound ?? link.startIndex
@@ -86,7 +83,6 @@ enum PostTokens {
             previous = c
             i = next
         }
-        // A single syllable, as in "고양이", can be the end of the name itself.
         guard segmentIsForeign, let particle = particles.first(where: { $0.count > 1 && link.hasSuffix($0) }) else { return link }
         let name = link.dropLast(particle.count)
         return name.last.map(isForeign) ?? false ? name : link

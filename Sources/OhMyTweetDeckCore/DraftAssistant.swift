@@ -75,7 +75,7 @@ public struct DraftAssistant: Sendable {
 
     /// `limit` is the tightest character budget among the selected services, if any.
     /// Throws when the answer holds no post, such as reasoning that was never finished, or only a part
-    /// of one by the server's own word. `RewriteTokens` tells what else changed.
+    /// of one by the server's own word.
     public func rewrite(_ text: String, _ mode: DraftRewrite, limit: Int?) async throws -> String {
         var system = """
         You edit short social media posts for X, Threads and Instagram. \(mode.instruction)
@@ -116,8 +116,8 @@ public struct DraftAssistant: Sendable {
         return post
     }
 
-    /// Why the server did not finish the answer, or nil. Reasons besides these, such as `eos_token` or
-    /// none at all, are how some servers end a whole answer. An `error` can come with HTTP 200:
+    /// Reasons besides these, such as `eos_token` or none at all, are how some servers end a whole
+    /// answer. An `error` can come with HTTP 200:
     /// https://openrouter.ai/docs/api/reference/errors-and-debugging. `model_length` is Mistral's:
     /// https://docs.mistral.ai/api/endpoint/chat
     private static func interruption(choice: [String: Any]?, body: [String: Any]) -> String? {

@@ -253,8 +253,6 @@ final class AppModel: ObservableObject {
         textBeforeRewrite = nil
     }
 
-    /// The composer shows `rewriteError` before anything else, so it goes once the person went on after
-    /// a failure or put right what the rewrite changed.
     private func updateRewriteError() {
         guard rewriteError != nil else { return }
         rewriteError = changedRewrite.flatMap { draftText.isEmpty ? nil : RewriteTokens.changes(from: $0.draft, to: $0.rewrite, in: draftText) }

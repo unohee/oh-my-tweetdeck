@@ -1,6 +1,5 @@
 import Foundation
 
-/// Compares what a post links to before and after an AI rewrite.
 public enum RewriteTokens {
     /// Names every link, mention and hashtag that the rewrite changed, lost or added, or is nil when
     /// all of them are as written. How often and in which order they stand does not matter.
@@ -35,8 +34,6 @@ public enum RewriteTokens {
         }
     }
 
-    /// Where a token ends can depend on the words after it, so one that was not found as such still
-    /// counts as kept when it stands in the text as a whole.
     private static func stands(_ token: String, _ kind: PostTokens.Kind, in text: String) -> Bool {
         let after = switch kind {
         case .link: #"(?![A-Za-z0-9/?#&=_%+~\-]|[.,:;!@][A-Za-z0-9])"#

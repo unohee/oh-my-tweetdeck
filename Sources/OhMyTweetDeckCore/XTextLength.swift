@@ -29,8 +29,7 @@ enum XTextLength {
         return total
     }
 
-    /// What X turns into a link. `text` has to be in composed form already.
-    static func links(in text: String) -> [Range<String.Index>] {
+    static func links(inComposed text: String) -> [Range<String.Index>] {
         XURLScanner(Array(text.utf16)).urls().compactMap {
             Range(NSRange(location: $0.start, length: $0.length), in: text)
         }
