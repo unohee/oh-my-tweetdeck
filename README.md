@@ -23,6 +23,9 @@ the original TweetDeck bundle.
 
 - No service offers a home-feed API, so columns are the real websites. Every column shares
   one persistent web data store: log in once per service and all its columns stay logged in.
+  The logins are also kept in the Keychain and survive a quit, a crash of the app or the Mac, and a crash of
+  WebKit's network process; a log-out stays one. A crash within a fraction of a second of a log-in or log-out
+  can undo it. If the Keychain refuses access, the app says nothing and only WebKit's own copy is left.
 - Columns use a desktop Safari user agent, which gives all three sites a narrow responsive
   layout without "open the app" interstitials (checked 2026-11-24).
 - API tokens live in the macOS Keychain, never in files. They are sent in the
