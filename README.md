@@ -32,7 +32,7 @@ the original TweetDeck bundle.
   did not get it, even after you edit the text. Click a delivered service to send it there again,
   or empty the draft to start a new post.
 - The draft outlives the app. After a quit, a crash or an update the composer opens with the text, the
-  picture and each service's result as they were; a crash costs at most the last second of typing. A
+  picture and each service's result as they were; a crash costs about the last second of typing. A
   service that was being published to when the app went away is marked *may have been posted* and left
   out of the retry. The draft is one file beside the column layout, with a copy of its picture, and
   is deleted once it is sent everywhere or emptied.

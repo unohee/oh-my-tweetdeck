@@ -239,12 +239,33 @@ private final class Counter: @unchecked Sendable { var values: [Int] = [] }
         }
     }
 
-    @Test func noTokenReachesTheFile() async throws {
-        struct Offline: HTTPTransport {
-            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-                throw URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: request.url!])
-            }
+    struct Offline: HTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            throw URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: request.url!])
         }
+    }
+
+    /// S3 repeats the access key id in the body of a signature error.
+    @Test func noStorageKeyReachesTheFile() async throws {
+        let config = ObjectStorageConfig(
+            endpoint: URL(string: "https://s3.e.com")!, region: "auto", bucket: "b", accessKeyID: "AKIAEXAMPLEKEYID",
+            secretAccessKey: "SECRET-KEY", publicBaseURL: URL(string: "https://img.e.com")!)
+        let refusal = ScriptedTransport([(403, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match the signature you provided.</Message><AWSAccessKeyId>AKIAEXAMPLEKEYID</AWSAccessKeyId>")])
+        for transport in [Offline(), refusal] as [HTTPTransport] {
+            var s = sending([.threads], left: [])
+            do {
+                _ = try await ObjectStorageUploader(config: config, transport: transport).upload(Data(), key: "a.jpg", contentType: "image/jpeg")
+                Issue.record("the upload should fail")
+            } catch { _ = s.finish(.threads, .failed("\(error)")) }
+            try store.save(SavedDraft(text: "t", session: s))
+            let written = try String(contentsOf: file, encoding: .utf8)
+            #expect(written.contains("\"failed\""))
+            #expect(!written.contains("AKIAEXAMPLEKEYID"))
+            #expect(!written.contains("SECRET-KEY"))
+        }
+    }
+
+    @Test func noTokenReachesTheFile() async throws {
         let refusal = ScriptedTransport([(400, #"{"error":{"message":"Invalid OAuth access token","code":190}}"#)])
         for transport in [Offline(), refusal] as [HTTPTransport] {
             var s = sending([.threads], left: [.threads])
