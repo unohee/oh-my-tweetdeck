@@ -216,6 +216,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
             }
         }
         autoRefresh()
+        Task { await vault.saveNow() }
     }
 
     private func recover(_ id: UUID, _ step: ColumnRecovery.Step) {
