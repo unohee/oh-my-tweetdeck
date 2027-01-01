@@ -10,7 +10,12 @@ final class AppModel: ObservableObject {
     @Published var columns: [Column] {
         didSet { persist() }
     }
-    @Published var draftText = "" { didSet { draftChanged() } }
+    @Published var draftText = "" {
+        didSet {
+            updateRewriteError()
+            draftChanged()
+        }
+    }
     @Published var draftImageURL = "" { didSet { draftChanged() } }
     /// Local image file chosen in the compose panel.
     @Published var draftAttachment: URL? {
@@ -45,6 +50,7 @@ final class AppModel: ObservableObject {
     let credentials: CredentialStore
     private let drafts: DraftStore
     private var draftSave: Task<Void, Never>?
+    private var changedRewrite: (draft: String, rewrite: String)?
 
     typealias OutcomeState = CrossPostSession.State
 
@@ -170,6 +176,7 @@ final class AppModel: ObservableObject {
         guard canPost else { return }
         var draft = self.draft
         draft.targets = session.begin()
+        rewriteError = nil
         saveDraft()
         let apiTargets = draft.targets.subtracting([.x])
         let publishers = credentials.configuredAPIPublishers()
@@ -231,7 +238,10 @@ final class AppModel: ObservableObject {
                 guard draftText == original else { return }  // user kept typing: keep theirs
                 textBeforeRewrite = original
                 draftText = result
+                changedRewrite = (original, result)
+                rewriteError = RewriteTokens.changes(from: original, to: result)
             } catch {
+                changedRewrite = nil
                 rewriteError = "\(error)"
             }
         }
@@ -241,6 +251,11 @@ final class AppModel: ObservableObject {
         guard let previous = textBeforeRewrite else { return }
         draftText = previous
         textBeforeRewrite = nil
+    }
+
+    private func updateRewriteError() {
+        guard rewriteError != nil else { return }
+        rewriteError = changedRewrite.flatMap { draftText.isEmpty ? nil : RewriteTokens.changes(from: $0.draft, to: $0.rewrite, in: draftText) }
     }
 
     /// Tightest budget among the selected services, in plain characters. X weighs CJK as two,

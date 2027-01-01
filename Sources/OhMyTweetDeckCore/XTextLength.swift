@@ -29,6 +29,12 @@ enum XTextLength {
         return total
     }
 
+    static func links(inComposed text: String) -> [Range<String.Index>] {
+        XURLScanner(Array(text.utf16)).urls().compactMap {
+            Range(NSRange(location: $0.start, length: $0.length), in: text)
+        }
+    }
+
     private static func isLight(_ unit: UInt16) -> Bool {
         switch unit {
         case 0...4351, 8192...8205, 8208...8223, 8242...8247: return true
