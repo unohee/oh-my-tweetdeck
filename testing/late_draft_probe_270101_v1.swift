@@ -1,5 +1,5 @@
 // Created: 2027-01-01
-// Purpose: text typed into a column after the app decided to refresh it and before the new page arrived: is it still there, and does a column without text still get its new page
+// Purpose: text typed into a column after the app decided to refresh it and before the new page arrived: is it still there, and does a column without text, with a page that hangs or with a web process that dies then get its new page
 // Dependencies: testing/run_model_probe.sh; a slow server on 127.0.0.1, no live site
 // Test Status: prints k/N; -v lists the failures
 import AppKit
@@ -35,11 +35,19 @@ let local: @convention(block) (WKWebView, NSURLRequest) -> WKNavigation? = { vie
     original(view, load, NSURLRequest(url: URL(string: "http://127.0.0.1:\(port)\(request.url!.path)")!))
 }
 method_setImplementation(method, imp_implementationWithBlock(local))
+/// The pool's 30 s timer runs ten times faster, so a hung page is replaced after seconds.
+let timer = class_getClassMethod(Timer.self, NSSelectorFromString("scheduledTimerWithTimeInterval:repeats:block:"))!
+typealias Body = @convention(block) (Timer) -> Void
+let schedule = unsafeBitCast(method_getImplementation(timer), to: (@convention(c) (AnyClass, Selector, Double, Bool, @escaping Body) -> Timer).self)
+let quick: @convention(block) (AnyClass, Double, Bool, @escaping Body) -> Timer = { schedule($0, NSSelectorFromString("scheduledTimerWithTimeInterval:repeats:block:"), $1 >= 10 ? $1 / 10 : $1, $2, $3) }
+method_setImplementation(timer, imp_implementationWithBlock(quick))
+func setAutoRefresh(_ seconds: Int) { UserDefaults.standard.setVolatileDomain([AutoRefresh.defaultsKey: seconds], forName: UserDefaults.argumentDomain) }
+@MainActor func hang(_ view: WKWebView) { view.evaluateJavaScript("for (;;) {}") { _, _ in } }
 @MainActor func ask(_ view: WKWebView, _ script: String) async -> String { (try? await view.evaluateJavaScript(script)).map { "\($0)" } ?? "nothing" }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-UserDefaults.standard.setVolatileDomain([AutoRefresh.defaultsKey: 0], forName: UserDefaults.argumentDomain)
+setAutoRefresh(0)
 Task { @MainActor in
     let pool = WebViewPool()
     let columns = (0..<12).map { Column(service: .x, feed: Feed(title: "c\($0)", path: "/c\($0)")) }
@@ -52,12 +60,18 @@ Task { @MainActor in
     }
     window.orderBack(nil)
     var kept = 0, typed = 0, fresh = 0, idle = 0, marked = 0
-    for round in 0..<5 {
+    for round in 0..<8 {
         for _ in 0..<100 where !columns.allSatisfy({ pool.status.columns[$0.id]?.updated != nil && pool.status.columns[$0.id]?.isLoading == false }) { await pause(0.1) }
         var old: [String] = []
         for c in columns { old.append(await ask(pool.existing(c.id)!, "document.title")) }
-        pool.reloadAll()
-        await pause([0.15, 0.3, 0.5, 0.7, 0.85][round])
+        let loading: @MainActor (Column) -> Bool = { c in pool.status.columns[c.id]?.isLoading == true }
+        if round < 5 { pool.reloadAll() } else {
+            setAutoRefresh(1)
+            for _ in 0..<1000 where !columns.allSatisfy(loading) { await pause(0.01) }
+            setAutoRefresh(0)
+            guard columns.allSatisfy(loading) else { print("harness: no auto-refresh"); exit(2) }
+        }
+        await pause([0.15, 0.3, 0.5, 0.7, 0.85, 0.1, 0.3, 0.5][round])
         for (n, c) in columns.enumerated() where n % 2 == 0 {
             _ = await ask(pool.existing(c.id)!, n % 4 == 0 ? "t.value = 'unsent'; 0" : "e.textContent = 'unsent'; 0")
         }
@@ -77,8 +91,30 @@ Task { @MainActor in
         }
         await pause(2.5)
     }
-    print("  \(kept)/\(typed) unsent texts kept, \(marked)/\(typed) marked orange, \(fresh)/\(idle) other columns refreshed")
-    print("late_draft_probe: \(kept + marked + fresh)/\(typed * 2 + idle)")
-    exit(kept + marked + fresh == typed * 2 + idle ? 0 : 1)
+    var back: [String: Int] = [:], tried: [String: Int] = [:]
+    for trouble in ["hangs", "dies"] {
+        for delay in [0.2, 0.5, 0.8] {
+            for _ in 0..<100 where columns.contains(where: { pool.status.columns[$0.id]?.isLoading != false }) { await pause(0.1) }
+            var old: [String] = []
+            for c in columns { old.append(await ask(pool.existing(c.id)!, "document.title")) }
+            pool.reloadAll()
+            await pause(delay)
+            for c in columns.prefix(6) {
+                let v = pool.existing(c.id)!
+                if trouble == "hangs" { hang(v) }
+                else { kill((v.value(forKey: "_webProcessIdentifier") as! NSNumber).int32Value, SIGKILL) }
+            }
+            await pause(20)
+            for (n, c) in columns.enumerated() {
+                tried[trouble, default: 0] += 1
+                let title = pool.status.columns[c.id]?.isLoading == false ? await ask(pool.existing(c.id)!, "document.title") : "still loading"
+                if Int(title) != nil, title != old[n] { back[trouble, default: 0] += 1 } else if verbose { print("  \(trouble) after \(delay) c\(n): \(old[n]) -> \(title)") }
+            }
+        }
+    }
+    let returned = back.values.reduce(0, +), troubled = tried.values.reduce(0, +)
+    print("  \(kept)/\(typed) unsent texts kept, \(marked)/\(typed) marked orange, \(fresh)/\(idle) other columns refreshed; new page after the old one hangs \(back["hangs"] ?? 0)/\(tried["hangs"]!), dies \(back["dies"] ?? 0)/\(tried["dies"]!)")
+    print("late_draft_probe: \(kept + marked + fresh + returned)/\(typed * 2 + idle + troubled)")
+    exit(kept + marked + fresh + returned == typed * 2 + idle + troubled ? 0 : 1)
 }
 app.run()
