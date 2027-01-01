@@ -99,6 +99,9 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         config.userContentController.addUserScript(WKUserScript(
             source: AdBlockScript.source(enabled: AdBlock.isEnabled(in: .standard)),
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.adWorld))
+        config.userContentController.addUserScript(WKUserScript(
+            source: ReadingPlace.script, injectionTime: .atDocumentStart, forMainFrameOnly: true,
+            in: .world(name: ReadingPlace.worldName)))
         if service == .threads { feedFilter?.install(in: config) }
         let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = deckUserAgent
@@ -163,6 +166,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func discard(_ id: UUID) {
         views.removeValue(forKey: id)?.stopLoading()
+        pendingLoads.removeValue(forKey: id)
         feedFilter?.detach(id)
         homes.removeValue(forKey: id)
         lastLoad.removeValue(forKey: id)
@@ -346,17 +350,17 @@ struct WebColumnView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
-        attach(to: container)
+        attach(pool.webView(for: column), to: container)
         return container
     }
 
+    /// SwiftUI also updates the view of a column that was just removed from the deck.
     func updateNSView(_ container: NSView, context: Context) {
-        if container.subviews.first !== pool.existing(column.id) { attach(to: container) }
+        if let web = pool.existing(column.id), container.subviews.first !== web { attach(web, to: container) }
     }
 
-    private func attach(to container: NSView) {
+    private func attach(_ web: WKWebView, to container: NSView) {
         container.subviews.forEach { $0.removeFromSuperview() }
-        let web = pool.webView(for: column)
         web.removeFromSuperview()
         container.addSubview(web)
         Self.pin(web, to: container)
