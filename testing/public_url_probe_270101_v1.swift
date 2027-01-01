@@ -1,27 +1,30 @@
 // Created: 2027-01-01
-// Purpose: a post with a file that Threads or Instagram refuses names the Public URL when that does not show the picture,
-//          and keeps the service's own reason in every other case
+// Purpose: a post whose picture Threads or Instagram cannot use says which address to open, and that Accounts' Public URL
+//          made it when a file was attached; other refusals do not, and the app sends nothing but to storage and service
 // Dependencies: testing/run_model_probe.sh; fake storage and Graph API (URLProtocol), no network, nothing posted
 // Test Status: prints k/N
 import AppKit
 import OhMyTweetDeckCore
 
+enum Answer { case posted, containerError, unfetchable, badToken }
+
 final class Net: URLProtocol {
-    nonisolated(unsafe) static var picture = 200, isRefused = false, wasRead = false, unsigned = 0
+    nonisolated(unsafe) static var answer = Answer.posted, strays = 0, unsigned = 0
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!, isSigned = request.value(forHTTPHeaderField: "Authorization") != nil
         var status = 200, body = ""
-        if url.host == "pub-1.r2.dev" {
-            Self.wasRead = true; status = Self.picture
-        } else {
-            if !isSigned { Self.unsigned += 1 }
-            if url.host?.hasPrefix("graph.") == true {
-                body = Self.isRefused ? #"{"id":"c","status":"ERROR","status_code":"ERROR","error_message":"SERVICE SAYS NO"}"# : #"{"id":"c","status":"FINISHED","status_code":"FINISHED"}"#
+        if !isSigned { Self.unsigned += 1 }
+        if url.host?.hasPrefix("graph.") == true {
+            switch Self.answer {
+            case .posted: body = #"{"id":"c","status":"FINISHED","status_code":"FINISHED"}"#
+            case .containerError: body = #"{"id":"c","status":"ERROR","status_code":"ERROR"}"#
+            case .unfetchable: status = 400; body = #"{"error":{"message":"The media could not be fetched from this uri","code":9004}}"#
+            case .badToken: status = 400; body = #"{"error":{"message":"Invalid OAuth access token","code":190}}"#
             }
-        }
+        } else if url.host != "s3.us-west-2.amazonaws.com" { Self.strays += 1 }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8)); client?.urlProtocolDidFinishLoading(self)
     }
@@ -36,8 +39,9 @@ try! dot.representation(using: .png, properties: [:])!.write(to: file)
 Task { @MainActor in
     var good = 0, n = 0
     for service in [Service.threads, .instagram] {
-        for (isRefused, picture, hasFile) in [(true, 404, true), (true, 403, true), (true, 401, true), (true, 200, true), (true, 503, true), (false, 404, true), (false, 200, true), (true, 404, false)] {
-            (Net.isRefused, Net.picture, Net.wasRead, Net.unsigned) = (isRefused, picture, false, 0)
+        for (answer, hasFile) in [(Answer.posted, true), (.posted, false), (.containerError, true), (.containerError, false), (.unfetchable, true), (.unfetchable, false), (.badToken, true), (.badToken, false)]
+        where !(service == .threads && answer == .unfetchable) {
+            (Net.answer, Net.strays, Net.unsigned) = (answer, 0, 0)
             let m = AppModel(store: ColumnStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("omt-\(UUID().uuidString)/columns.json")), credentials: InMemoryCredentialStore([
                 .threadsUserID: "1", .threadsAccessToken: "t", .instagramUserID: "2", .instagramAccessToken: "t", .storageEndpoint: "https://s3.us-west-2.amazonaws.com/pics",
                 .storageBucket: "pics", .storageAccessKeyID: "AK", .storageSecretAccessKey: "SK", .storagePublicBaseURL: "pub-1.r2.dev"]))
@@ -46,11 +50,16 @@ Task { @MainActor in
             if hasFile { m.draftAttachment = file } else { m.draftImageURL = "https://img.example/a.jpg" }
             m.post()
             while m.isPosting { try? await Task.sleep(for: .milliseconds(5)) }
-            let outcome = "\(m.outcomes[service].map { "\($0)" } ?? "none")", isNamed = outcome.contains("Public URL does not show it (HTTP \(picture))")
-            let shouldName = isRefused && hasFile && [401, 403, 404].contains(picture)
-            let isRight = Net.unsigned == 0 && isNamed == shouldName && (isRefused ? shouldName || outcome.contains(service == .threads ? "SERVICE SAYS NO" : "ERROR") : outcome.contains("posted") && !Net.wasRead)
+            let outcome = "\(m.outcomes[service].map { "\($0)" } ?? "none")"
+            let address = hasFile ? "Check that anyone can open https://pub-1.r2.dev/omt/" : "Check that anyone can open https://img.example/a.jpg"
+            let isWorded = switch answer {
+            case .posted: outcome.contains("posted")
+            case .badToken: outcome.contains("Invalid OAuth") && !outcome.contains("Check that")
+            case .containerError, .unfetchable: outcome.contains(address) && outcome.contains("Public URL in Accounts") == hasFile
+            }
+            let isRight = isWorded && Net.strays == 0 && Net.unsigned == 0
             n += 1; good += isRight ? 1 : 0
-            if !isRight { print("\(service), refused \(isRefused), picture \(picture), file \(hasFile): \(outcome), \(Net.unsigned) unsigned") }
+            if !isRight { print("\(service), \(answer), file \(hasFile): \(outcome), \(Net.unsigned) unsigned, \(Net.strays) strays") }
         }
     }
     print("public_url_probe: \(good)/\(n)")

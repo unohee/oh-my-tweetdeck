@@ -135,14 +135,6 @@ public struct ObjectStorageUploader: Sendable {
         return URL(string: base + "/" + encodedKey)!
     }
 
-    /// Why a service could not fetch `url`, an address that `upload` returned, or nil when it can be read from here.
-    public func readingProblem(_ url: URL) async -> String? {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.timeoutInterval = 15
-        guard let (_, response) = try? await transport.send(request), [401, 403, 404, 410].contains(response.statusCode) else { return nil }
-        return "The picture was uploaded, but Public URL does not show it (HTTP \(response.statusCode)). Check it and the bucket's public access in Accounts"
-    }
-
     /// Object key for a new attachment: dated prefix plus a random name, so URLs are not guessable.
     public static func attachmentKey(date: Date = Date(), id: UUID = UUID(), ext: String = "jpg") -> String {
         let f = DateFormatter()

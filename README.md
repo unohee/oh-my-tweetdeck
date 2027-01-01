@@ -232,7 +232,8 @@ scripts/release.sh           publishes the GitHub Release for the Info.plist ver
   either of them needs the storage below.
 - Instagram and Threads fetch images from a public URL. To attach a file for them, set up your own
   S3-compatible storage in Accounts; the app uploads the file there as a JPEG. The bucket must be
-  public: the app finds out only when a service refuses the post, and then says so.
+  public. The app cannot see that beforehand; when a service cannot use the picture, the composer gives
+  the address to open.
 - An AI server can be reached over plain `http://` only on your own network (`localhost`, `.local`, private
   addresses). macOS blocks it elsewhere, Tailscale's 100.x addresses included; use `https://` there.
 - Threads/Instagram tokens are pasted manually; there is no OAuth flow or token refresh yet.

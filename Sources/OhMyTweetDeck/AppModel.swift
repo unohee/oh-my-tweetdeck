@@ -205,14 +205,10 @@ final class AppModel: ObservableObject {
 
             guard !apiTargets.isEmpty else { return }
             var apiDraft = draft
-            apiDraft.attachment = nil
-            var uploaded: (uploader: ObjectStorageUploader, url: URL)?
             if apiDraft.imageURL == nil, let image, let storage {
                 do {
-                    let uploader = ObjectStorageUploader(config: storage)
-                    let url = try await uploader.upload(image, key: ObjectStorageUploader.attachmentKey(), contentType: "image/jpeg")
-                    apiDraft.imageURL = url
-                    uploaded = (uploader, url)
+                    apiDraft.imageURL = try await ObjectStorageUploader(config: storage)
+                        .upload(image, key: ObjectStorageUploader.attachmentKey(), contentType: "image/jpeg")
                 } catch {
                     for service in apiTargets { finish(service, .failed("\(error)")) }
                     return
@@ -220,13 +216,9 @@ final class AppModel: ObservableObject {
             }
             for service in apiTargets {
                 apiDraft.targets = [service]
-                Task { [apiDraft, uploaded] in
+                Task { [apiDraft] in
                     let results = await CrossPoster().post(apiDraft, using: publishers) { await self.willPublish(to: $0) }
-                    for (service, outcome) in results {
-                        var state = OutcomeState(outcome)
-                        if case .failed = state, let uploaded, let why = await uploaded.uploader.readingProblem(uploaded.url) { state = .failed(why) }
-                        finish(service, state)
-                    }
+                    for (service, outcome) in results { finish(service, OutcomeState(outcome)) }
                 }
             }
         }

@@ -96,21 +96,20 @@ public struct ThreadsPublisher: Publisher {
         guard let containerID = container["id"] as? String else {
             throw PublishError.containerFailed("no container id")
         }
-        try await waitUntilFinished(containerID)
+        try await waitUntilFinished(containerID, draft)
         await willPublish()
         let postID = try await client.publishContainer(
             containerID, path: "\(userID)/threads_publish", statusField: "status", service: .threads, polling: polling)
         return PublishReceipt(service: .threads, postID: postID)
     }
 
-    private func waitUntilFinished(_ containerID: String) async throws {
+    private func waitUntilFinished(_ containerID: String, _ draft: PostDraft) async throws {
         for attempt in 0..<polling.maxAttempts {
             let status = try await client.get(containerID, query: ["fields": "status,error_message"])
             switch status["status"] as? String {
             case "FINISHED": return
-            case "ERROR", "EXPIRED":
-                throw PublishError.containerFailed(
-                    (status["error_message"] as? String) ?? (status["status"] as? String ?? "ERROR"))
+            case "ERROR": throw PublishError.containerFailed(draft.withPictureToCheck(status["error_message"] as? String ?? "ERROR"))
+            case "EXPIRED": throw PublishError.containerFailed(status["error_message"] as? String ?? "EXPIRED")
             default:
                 if attempt + 1 < polling.maxAttempts { try await polling.sleep(polling.interval) }
             }
@@ -132,6 +131,10 @@ public struct InstagramPublisher: Publisher {
 
     public static let defaultBase = URL(string: "https://graph.instagram.com/v23.0")!
 
+    /// "The media could not be fetched from this uri":
+    /// https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes
+    private static let unreadableMedia = 9004
+
     public init(userID: String, accessToken: String, transport: HTTPTransport = URLSession.shared,
                 base: URL = InstagramPublisher.defaultBase, polling: ContainerPolling = .init()) {
         self.userID = userID
@@ -143,8 +146,12 @@ public struct InstagramPublisher: Publisher {
         let problems = DraftValidator.problems(draft, for: .instagram)
         guard problems.isEmpty, let image = draft.imageURL else { throw PublishError.invalid(problems) }
 
-        let container = try await client.post(
-            "\(userID)/media", form: ["image_url": image.absoluteString, "caption": draft.text])
+        let container: [String: Any]
+        do {
+            container = try await client.post("\(userID)/media", form: ["image_url": image.absoluteString, "caption": draft.text])
+        } catch let error as GraphAPIError where error.code == Self.unreadableMedia {
+            throw PublishError.containerFailed(draft.withPictureToCheck(error.message))
+        }
         guard let containerID = container["id"] as? String else {
             throw PublishError.containerFailed("no container id")
         }
@@ -152,7 +159,8 @@ public struct InstagramPublisher: Publisher {
             let status = try await client.get(containerID, query: ["fields": "status_code"])
             let code = status["status_code"] as? String
             if code == "FINISHED" { break }
-            if code == "ERROR" || code == "EXPIRED" { throw PublishError.containerFailed(code!) }
+            if code == "ERROR" { throw PublishError.containerFailed(draft.withPictureToCheck("ERROR")) }
+            if code == "EXPIRED" { throw PublishError.containerFailed("EXPIRED") }
             if attempt + 1 == polling.maxAttempts { throw PublishError.containerTimedOut }
             try await polling.sleep(polling.interval)
         }
@@ -160,6 +168,14 @@ public struct InstagramPublisher: Publisher {
         let postID = try await client.publishContainer(
             containerID, path: "\(userID)/media_publish", statusField: "status_code", service: .instagram, polling: polling)
         return PublishReceipt(service: .instagram, postID: postID)
+    }
+}
+
+private extension PostDraft {
+    /// `reason` and the address that the service was told to fetch, for the person to open.
+    func withPictureToCheck(_ reason: String) -> String {
+        guard let imageURL else { return reason }
+        return "\(reason). Check that anyone can open \(imageURL.absoluteString)" + (attachment == nil ? "" : " (Public URL in Accounts)")
     }
 }
 

@@ -17,11 +17,11 @@ func coin(_ n: Int = 2) -> Bool { Int.random(in: 0..<n, using: &g) == 0 }
 
 final class Wire: HTTPTransport, @unchecked Sendable {
     var sent: [URLRequest] = []
-    let body: String, status: Int
-    init(_ body: String = "", status: Int = 200) { self.body = body; self.status = status }
+    let body: String
+    init(_ body: String = "") { self.body = body }
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         sent.append(r)
-        return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 
@@ -141,8 +141,9 @@ for _ in 0..<12000 {
     let wrong = await upload(c, in: w)
     if wrong != nil, !w.publicPath.isEmpty, AccountSettings({ s[$0] }).storage.value?.endpoint.path.hasSuffix("/" + w.bucket) == true {
         // Only the server of the Public URL knows whether its path names the bucket or a folder in it.
-        let said = await ObjectStorageUploader(config: c, transport: Wire(status: 404)).readingProblem(c.publicBaseURL)
-        count("bucket twice where nobody can tell, named once the post failed", said?.contains("Public URL") == true, "\(show(s)): \(wrong!)")
+        let refusing = Wire(#"{"id":"1","status":"ERROR"}"#), draft = PostDraft(text: "hi", imageURL: c.publicBaseURL, attachment: URL(fileURLWithPath: "/a.png"), targets: [.threads])
+        let outcome = await CrossPoster().post(draft, using: InMemoryCredentialStore([.threadsUserID: "1", .threadsAccessToken: "t"]).configuredAPIPublishers(transport: refusing))
+        count("bucket twice where nobody can tell, named once the post failed", "\(outcome)".contains("(Public URL in Accounts)"), "\(show(s)): \(wrong!)")
     } else { count("storage in other notations is understood", wrong == nil, "\(some.map(\.0)) \(show(s)): \(wrong!)") }
 }
 print("  0.2.0 sent \(sentRightBefore) of these 12000 to the right place")

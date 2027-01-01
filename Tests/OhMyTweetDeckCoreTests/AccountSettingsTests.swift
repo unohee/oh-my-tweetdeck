@@ -175,10 +175,22 @@ import Testing
         #expect(throws: URLError.self) { try SigV4.sign(&request, accessKeyID: "AK", secretAccessKey: "SK", region: "auto") }
     }
 
-    @Test(arguments: [(200, false), (206, false), (401, true), (403, true), (404, true), (429, false), (503, false)])
-    func pictureThatCannotBeReadIsExplained(status: Int, isNamed: Bool) async throws {
-        let uploader = ObjectStorageUploader(config: try #require(storage().value), transport: ScriptedTransport([(status, "")]))
-        let why = await uploader.readingProblem(URL(string: "https://pub-1.r2.dev/a.jpg")!)
-        #expect((why?.contains("Public URL does not show it (HTTP \(status))") == true) == isNamed)
+    // MARK: Pictures a service cannot fetch
+
+    @Test(arguments: [
+        (Service.threads, [(200, #"{"id":"c"}"#), (200, #"{"status":"ERROR","error_message":"NO"}"#)], "NO"),
+        (.instagram, [(200, #"{"id":"c"}"#), (200, #"{"status_code":"ERROR"}"#)], "ERROR"),
+        (.instagram, [(400, #"{"error":{"message":"NO","code":9004}}"#)], "NO"),
+    ])
+    func pictureThatCannotBeFetchedIsNamed(service: Service, answers: [(Int, String)], reason: String) async throws {
+        let store = InMemoryCredentialStore([.threadsUserID: "1", .threadsAccessToken: "t", .instagramUserID: "2", .instagramAccessToken: "t"])
+        func outcome(_ attachment: URL?) async -> String? {
+            let draft = PostDraft(text: "hi", imageURL: URL(string: "https://e.com/a.jpg"), attachment: attachment, targets: [service])
+            let outcomes = await CrossPoster().post(draft, using: store.configuredAPIPublishers(transport: ScriptedTransport(answers)))
+            if case .failed(let why) = outcomes[service] { return why } else { return nil }
+        }
+        let typed = "Media container failed: \(reason). Check that anyone can open https://e.com/a.jpg"
+        #expect(await outcome(nil) == typed)
+        #expect(await outcome(URL(fileURLWithPath: "/tmp/a.png")) == typed + " (Public URL in Accounts)")
     }
 }
