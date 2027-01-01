@@ -39,9 +39,13 @@ public struct PostDraft: Equatable, Sendable {
 public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
     case empty
     case tooLong(over: Int)
+    case tooManyHashtags(Int, limit: Int)
+    case tooManyMentions(Int, limit: Int)
+    case tooManyLinks(Int, limit: Int)
     case imageRequired
     case imageMustBeHTTPS
     case imageAddressUnreadable
+    case imageHostPrivate
     case imageStorageMissing
     case notPostable
 
@@ -49,9 +53,13 @@ public enum DraftProblem: Equatable, Sendable, CustomStringConvertible {
         switch self {
         case .empty: return "Nothing to post"
         case .tooLong(let over): return "\(over) over the limit"
+        case .tooManyHashtags(let count, let limit): return "\(count) hashtags, at most \(limit)"
+        case .tooManyMentions(let count, let limit): return "\(count) @ tags, at most \(limit)"
+        case .tooManyLinks(let count, let limit): return "\(count) different links, at most \(limit)"
         case .imageRequired: return "Needs a public image URL"
         case .imageMustBeHTTPS: return "Image URL must be https"
         case .imageAddressUnreadable: return "Cannot read the image URL"
+        case .imageHostPrivate: return "Image URL is on a private network, it must be public"
         case .imageStorageMissing: return "Set up image storage in Accounts to send a file here"
         case .notPostable: return "Watch-only service"
         }
@@ -68,8 +76,14 @@ public enum DraftValidator {
         let remaining = TextMetrics.remaining(draft.text, for: service)
         if remaining < 0 { problems.append(.tooLong(over: -remaining)) }
 
-        if let url = draft.imageURL, url.scheme?.lowercased() != "https" {
-            problems.append(.imageMustBeHTTPS)
+        problems += tokenProblems(draft.text, for: service)
+
+        if let url = draft.imageURL {
+            if url.scheme?.lowercased() != "https" {
+                problems.append(.imageMustBeHTTPS)
+            } else if service != .x, let host = url.host, PrivateHost.contains(host) {
+                problems.append(.imageHostPrivate)
+            }
         }
         if draft.hasUnreadableImageAddress { problems.append(.imageAddressUnreadable) }
         // Graph API services need a URL; a file alone only works if it can be uploaded.
@@ -86,6 +100,23 @@ public enum DraftValidator {
             break  // unreachable: rejected above
         }
         return problems
+    }
+
+    /// Limits Meta documents beside the length, read 2027-01-01. Instagram: "30 hashtags, and 20 @ tags",
+    /// https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media
+    /// Threads: "more than 5 links fail to post", https://developers.facebook.com/documentation/threads/posts
+    private static func tokenProblems(_ text: String, for service: Service) -> [DraftProblem] {
+        switch service {
+        case .instagram:
+            let hashtags = PostTokens.hashtagCount(in: text), mentions = PostTokens.mentionCount(in: text)
+            return (hashtags > 30 ? [.tooManyHashtags(hashtags, limit: 30)] : [])
+                + (mentions > 20 ? [.tooManyMentions(mentions, limit: 20)] : [])
+        case .threads:
+            let links = PostTokens.uniqueLinks(in: text).count
+            return links > 5 ? [.tooManyLinks(links, limit: 5)] : []
+        case .x, .youtube:
+            return []
+        }
     }
 
     /// Non-blocking caveats shown next to a target, e.g. parts of the draft it will drop.
