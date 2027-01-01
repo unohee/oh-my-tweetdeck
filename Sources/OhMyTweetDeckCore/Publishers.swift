@@ -10,7 +10,15 @@ public struct PublishReceipt: Equatable, Sendable {
 /// Sends a draft to one service.
 public protocol Publisher: Sendable {
     var service: Service { get }
-    func publish(_ draft: PostDraft) async throws -> PublishReceipt
+    /// Awaits `willPublish` right before the one request that makes the post public. A send that
+    /// stops earlier has certainly not put the post out.
+    func publish(_ draft: PostDraft, willPublish: @Sendable () async -> Void) async throws -> PublishReceipt
+}
+
+extension Publisher {
+    public func publish(_ draft: PostDraft) async throws -> PublishReceipt {
+        try await publish(draft, willPublish: {})
+    }
 }
 
 public enum PublishError: Error, Equatable, CustomStringConvertible {
@@ -72,7 +80,7 @@ public struct ThreadsPublisher: Publisher {
     /// normally ready within seconds, so poll faster but for the same total budget.
     public static let defaultPolling = ContainerPolling(interval: .seconds(5), maxAttempts: 60)
 
-    public func publish(_ draft: PostDraft) async throws -> PublishReceipt {
+    public func publish(_ draft: PostDraft, willPublish: @Sendable () async -> Void) async throws -> PublishReceipt {
         let problems = DraftValidator.problems(draft, for: .threads)
         guard problems.isEmpty else { throw PublishError.invalid(problems) }
 
@@ -89,6 +97,7 @@ public struct ThreadsPublisher: Publisher {
             throw PublishError.containerFailed("no container id")
         }
         try await waitUntilFinished(containerID)
+        await willPublish()
         let postID = try await client.publishContainer(
             containerID, path: "\(userID)/threads_publish", statusField: "status", service: .threads, polling: polling)
         return PublishReceipt(service: .threads, postID: postID)
@@ -130,7 +139,7 @@ public struct InstagramPublisher: Publisher {
         self.polling = polling
     }
 
-    public func publish(_ draft: PostDraft) async throws -> PublishReceipt {
+    public func publish(_ draft: PostDraft, willPublish: @Sendable () async -> Void) async throws -> PublishReceipt {
         let problems = DraftValidator.problems(draft, for: .instagram)
         guard problems.isEmpty, let image = draft.imageURL else { throw PublishError.invalid(problems) }
 
@@ -147,6 +156,7 @@ public struct InstagramPublisher: Publisher {
             if attempt + 1 == polling.maxAttempts { throw PublishError.containerTimedOut }
             try await polling.sleep(polling.interval)
         }
+        await willPublish()
         let postID = try await client.publishContainer(
             containerID, path: "\(userID)/media_publish", statusField: "status_code", service: .instagram, polling: polling)
         return PublishReceipt(service: .instagram, postID: postID)
@@ -342,7 +352,9 @@ public enum PostOutcome: Sendable {
 public struct CrossPoster: Sendable {
     public init() {}
 
-    public func post(_ draft: PostDraft, using publishers: [Publisher]) async -> [Service: PostOutcome] {
+    /// `willPublish` is awaited for each service right before its post may become public.
+    public func post(_ draft: PostDraft, using publishers: [Publisher],
+                     willPublish: @escaping @Sendable (Service) async -> Void = { _ in }) async -> [Service: PostOutcome] {
         let selected = publishers.filter { draft.targets.contains($0.service) }
         var outcomes: [Service: PostOutcome] = [:]
         for missing in draft.targets.subtracting(selected.map(\.service)) {
@@ -352,7 +364,7 @@ public struct CrossPoster: Sendable {
             for publisher in selected {
                 group.addTask {
                     do {
-                        return (publisher.service, .posted(try await publisher.publish(draft)))
+                        return (publisher.service, .posted(try await publisher.publish(draft) { await willPublish(publisher.service) }))
                     } catch let error as PublishError where error == .unconfirmed(publisher.service) {
                         return (publisher.service, .unconfirmed(error.description))
                     } catch {

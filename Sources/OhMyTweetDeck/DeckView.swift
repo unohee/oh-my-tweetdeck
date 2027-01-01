@@ -98,6 +98,9 @@ struct DeckView: View {
         .onChange(of: model.pendingXPost?.id) { _, id in
             if id != nil { model.composePanel.hide() }
         }
+        .onAppear {
+            if !model.isDraftEmpty { model.composePanel.showOnceDeckIsUp() }
+        }
     }
 }
 

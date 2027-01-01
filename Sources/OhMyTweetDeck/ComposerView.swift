@@ -110,6 +110,9 @@ private struct StatusLine: View {
         } else if !problems.isEmpty {
             Label(problems.joined(separator: "  ·  "), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(hasFailure ? .red : .orange).lineLimit(1).textSelection(.enabled).help(problems.joined(separator: "\n"))
+        } else if let error = model.draftSaveError {
+            Label("This draft will be gone if the app quits: \(error)", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange).lineLimit(1).textSelection(.enabled).help(error)
         } else if !model.outcomes.isEmpty {
             Label(summary, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else if let (service, text, color) = firstIssue {
