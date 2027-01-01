@@ -16,7 +16,7 @@ struct BucketPlace {
         if PrivateHost.contains(publicHost) { throw TypedValueError("Public URL is on a private network, Threads and Instagram cannot reach it") }
 
         let name = String(bucket.prefix { $0 != "/" }), folder = String(bucket.dropFirst(name.count))
-        let service = StorageService.find(in: host, name), once = Self.withoutBucket(typed, name, service)
+        let service = StorageService.find(in: host, name), once = Self.withoutBucket(typed, name, service, publicBase)
         let reader = Reader(publicBase, name, endpoint: once)
         let root = once.path + "/" + name
         let typedPath = (service?.hasBucketInFront == true ? "/" + name : "") + typed.path + "/" + bucket
@@ -36,11 +36,15 @@ struct BucketPlace {
         self.region = (signer?.takesOneRegion == true ? signer?.region : named ?? signer?.region) ?? "auto"
     }
 
-    private static func withoutBucket(_ endpoint: URL, _ name: String, _ service: StorageService?) -> URL {
+    /// A path that ends like the bucket can be the server's own. It is taken for the bucket where the
+    /// service's API has no such path, or where the Public URL finds the bucket without it.
+    /// https://supabase.com/docs/guides/storage/s3/authentication
+    private static func withoutBucket(_ endpoint: URL, _ name: String, _ service: StorageService?, _ publicBase: URL) -> URL {
         guard var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return endpoint }
-        // Here the last part is the service's own, also for a bucket named "s3":
-        // https://supabase.com/docs/guides/storage/s3/authentication
-        while parts.path.hasSuffix("/" + name), parts.path != "/storage/v1/s3" { parts.path.removeLast(name.count + 1) }
+        let isOnSameServer = publicBase.host?.lowercased() == endpoint.host?.lowercased() && (publicBase.port ?? 443) == (endpoint.port ?? 443)
+        if service != nil || parts.path.hasPrefix("/storage/v1/s3/") || isOnSameServer && publicBase.path == endpoint.path {
+            while parts.path.hasSuffix("/" + name), parts.path != "/storage/v1/s3" { parts.path.removeLast(name.count + 1) }
+        }
         if let service, service.hasBucketInFront { parts.host = service.host }
         return parts.url ?? endpoint
     }

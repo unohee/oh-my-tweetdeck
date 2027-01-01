@@ -139,7 +139,7 @@ for _ in 0..<12000 {
         count("storage in other notations is understood", false, "\(some.map(\.0)) \(show(s)): \(setup.problem ?? "empty")"); continue
     }
     let wrong = await upload(c, in: w)
-    if wrong != nil, !w.publicPath.isEmpty, AccountSettings({ s[$0] }).storage.value?.endpoint.path.hasSuffix("/" + w.bucket) == true {
+    if wrong != nil, w.host.contains(".example"), AccountSettings({ s[$0] }).storage.value?.endpoint.path.hasSuffix("/" + w.bucket) == true {
         // Only the server of the Public URL knows whether its path names the bucket or a folder in it.
         let refusing = Wire(#"{"id":"1","status":"ERROR"}"#), draft = PostDraft(text: "hi", imageURL: c.publicBaseURL, attachment: URL(fileURLWithPath: "/a.png"), targets: [.threads])
         let outcome = await CrossPoster().post(draft, using: InMemoryCredentialStore([.threadsUserID: "1", .threadsAccessToken: "t"]).configuredAPIPublishers(transport: refusing))
@@ -155,6 +155,11 @@ for _ in 0..<20000 {
     s[.storageEndpoint] = pick(["https://\(w.host)\(w.path)", "https://\(w.host)\(w.path)/\(b)", "https://\(b).\(w.host)\(w.path)", "https://\(b).\(w.host)\(w.path)/\(b)"])
     s[.storageBucket] = pick([b, b, b + "/site", b + "/" + b])
     s[.storagePublicBaseURL] = "https://" + w.publicHost + w.publicPath + pick(["", "", "/\(b)", "/site", "/\(b)/\(b)"])
+    if coin(5) {  // a gateway whose own path happens to be the bucket's name
+        w = World(host: pick(["gw.kim.example", "gw.kim.example:8443"]), path: "/" + b, regions: ["auto"], bucket: b, publicHost: pick(["img.kim.example", "gw.kim.example"]), publicPath: pick(["", "/static"]))
+        if w.publicHost == w.host { w.publicPath = "/\(b)/\(b)" }
+        s = right(w)
+    }
     // Here the public address is the bucket's root wherever it lies, so what counts is what follows it.
     let real = w
     func works(_ c: ObjectStorageConfig) async -> String? {

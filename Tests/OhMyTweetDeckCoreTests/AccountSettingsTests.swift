@@ -73,10 +73,16 @@ import Testing
         #expect(sent.read == "https://pics.s3.us-west-2.amazonaws.com/a.jpg")
     }
 
+    @Test func bucketTypedTwiceCountsOnceWhereThePublicURLShowsIt() async throws {
+        #expect(try await upload(storage("https://minio.e.com:9000/pics", publicURL: "https://minio.e.com:9000/pics")).put == "https://minio.e.com:9000/pics/a.jpg")
+        #expect(try await upload(storage("https://a.storage.supabase.co/storage/v1/s3/s3", bucket: "s3")).put == "https://a.storage.supabase.co/storage/v1/s3/s3/a.jpg")
+    }
+
     /// The name is a bucket's second spelling only where the service's own host names are known.
     @Test(arguments: [
         ("https://pics.e.com", "pics"), ("https://pics-store.e.com", "pics"), ("https://storage.googleapis.com", "storage"),
         ("https://a.storage.supabase.co/storage/v1/s3", "s3"), ("https://a.storage.supabase.co/storage/v1/s3", "pics"),
+        ("https://gateway.e.com/pics", "pics"),
     ])
     func nameInTheServersOwnAddressStays(endpoint: String, bucket: String) async throws {
         #expect(try await upload(storage(endpoint, bucket: bucket)).put == "\(endpoint)/\(bucket)/a.jpg")
