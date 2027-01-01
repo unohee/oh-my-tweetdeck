@@ -74,6 +74,15 @@ import Testing
         #expect(problems("hi", .x, image: "https://\(host)/a.jpg") == [])
     }
 
+    @Test func fileIsNotOfferedThroughStorageThatIsPrivate() {
+        let draft = PostDraft(text: "hi", attachment: URL(fileURLWithPath: "/tmp/a.png"), targets: [.threads])
+        func problems(_ service: Service, _ host: String) -> [DraftProblem] { DraftValidator.problems(draft, for: service, uploadHost: host) }
+        #expect(problems(.threads, "192.168.0.10") == [.imageStoragePrivate])
+        #expect(problems(.instagram, "minio.local") == [.imageStoragePrivate])
+        #expect(problems(.threads, "img.e.com") == [])
+        #expect(problems(.x, "192.168.0.10") == [])
+    }
+
     @Test(arguments: ["e.com", "10.e.com", "localhost.e.com", "nas.local.e.com", "192-168-1-5.e.com", "9.255.255.255", "11.0.0.7",
                       "100.63.0.1", "100.128.0.1", "172.15.0.1", "172.32.0.9", "192.169.0.1", "[2001:4860::1]", "[::ffff:8.8.8.8]", "한글.kr"])
     func publicImageHostIsAccepted(host: String) {

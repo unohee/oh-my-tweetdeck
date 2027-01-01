@@ -22,7 +22,8 @@ enum PrivateHost {
         return inet_pton(AF_INET6, withoutZone, &address) == 1 ? withUnsafeBytes(of: address) { Array($0) } : nil
     }
 
-    /// https://www.iana.org/assignments/iana-ipv4-special-registry
+    /// The private and local blocks of https://www.iana.org/assignments/iana-ipv4-special-registry,
+    /// without its documentation, benchmarking and reserved ones.
     private static let privateIPv4: [(network: UInt32, bits: UInt32)] = [
         (0x0000_0000, 8),   // 0.0.0.0/8
         (0x0A00_0000, 8),   // 10.0.0.0/8
