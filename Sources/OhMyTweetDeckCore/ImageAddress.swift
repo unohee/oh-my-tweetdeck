@@ -29,9 +29,8 @@ public enum ImageAddress: Equatable, Sendable {
     }
 
     private static func parse(_ text: String) -> URL? {
-        // Two addresses pasted together have no single meaning.
-        let starts = text.split(whereSeparator: \.isWhitespace).filter { $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://") }
-        guard starts.count < 2 else { return nil }
+        let pastedAddresses = text.split(whereSeparator: \.isWhitespace).filter { $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://") }
+        guard pastedAddresses.count < 2 else { return nil }
         // https://url.spec.whatwg.org/#concept-basic-url-parser: "Remove all ASCII tab or newline from input."
         let line = String(String.UnicodeScalarView(text.unicodeScalars.filter { !["\t", "\n", "\r"].contains($0) }))
         guard let separator = line.range(of: "://") else { return URL(string: line) }

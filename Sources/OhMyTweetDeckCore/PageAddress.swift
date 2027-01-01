@@ -82,7 +82,6 @@ extension Service {
     private static let pathBytes = Set((unreserved + "!$&'()*+,;=:@/").utf8)
     static let queryBytes = Set((unreserved + "!$&'()*+,;=:@/?").utf8)
 
-    /// Escapes what an address cannot hold and leaves the escapes that are already there.
     static func encoded(_ text: String, allowing allowed: Set<UInt8>) -> String {
         let bytes = Array(text.utf8)
         func isHex(_ i: Int) -> Bool { i < bytes.count && Character(UnicodeScalar(bytes[i])).isHexDigit }
