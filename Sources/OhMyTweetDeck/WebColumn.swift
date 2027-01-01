@@ -38,6 +38,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     private var links: [UUID: LinkFollower] = [:]
     private var recovery: [UUID: ColumnRecovery] = [:]
     private var lostPages: [UUID: URL] = [:]
+    private var draftSafeRefreshes: Set<UUID> = []
     let status = RefreshStatus()
 
     override init() {
@@ -99,6 +100,9 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         config.userContentController.addUserScript(WKUserScript(
             source: AdBlockScript.source(enabled: AdBlock.isEnabled(in: .standard)),
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.adWorld))
+        config.userContentController.addUserScript(WKUserScript(
+            source: ReadingPlace.script, injectionTime: .atDocumentStart, forMainFrameOnly: true,
+            in: .world(name: ReadingPlace.worldName)))
         if service == .threads { feedFilter?.install(in: config) }
         let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = deckUserAgent
@@ -114,6 +118,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func reload(_ column: Column, home: Bool) {
         guard let view = views[column.id] else { return }
+        draftSafeRefreshes.remove(column.id)
         guard home else { return refresh(view, id: column.id) }
         lostPages.removeValue(forKey: column.id)
         if recovery[column.id]?.isSilent == true {
@@ -138,6 +143,11 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
+    private func refreshUnlessDraft(_ view: WKWebView, id: UUID) {
+        draftSafeRefreshes.insert(id)
+        refresh(view, id: id)
+    }
+
     private func rebuild(_ id: UUID) {
         guard let old = views[id], let new = replaceView(id) else { return }
         lostPages[id] = old.url
@@ -152,6 +162,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         old.navigationDelegate = nil
         old.uiDelegate = nil
         links[id] = nil
+        draftSafeRefreshes.remove(id)
         recovery[id]?.answered()
         let new = makeView(id, service: service)
         if let container = old.superview {
@@ -163,6 +174,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func discard(_ id: UUID) {
         views.removeValue(forKey: id)?.stopLoading()
+        pendingLoads.removeValue(forKey: id)
         feedFilter?.detach(id)
         homes.removeValue(forKey: id)
         lastLoad.removeValue(forKey: id)
@@ -170,6 +182,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         links[id] = nil
         recovery.removeValue(forKey: id)
         lostPages.removeValue(forKey: id)
+        draftSafeRefreshes.remove(id)
         status.remove(id)
     }
 
@@ -181,7 +194,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
                 Task { @MainActor in
                     guard let self, let view, self.views[id] === view else { return }
                     if AutoRefresh.allowsManualRefresh(AutoRefresh.PageState.decode(result as? String)) {
-                        self.refresh(view, id: id)
+                        self.refreshUnlessDraft(view, id: id)
                     } else {
                         self.status.update(id) { $0.keptDraft = true }
                     }
@@ -242,7 +255,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
                         page: AutoRefresh.PageState.decode(result as? String))
                     if decision == .refresh {
                         refreshLog.notice("refresh \(home.absoluteString, privacy: .public)")
-                        self.refresh(view, id: id)
+                        self.refreshUnlessDraft(view, id: id)
                     } else {
                         refreshLog.debug("wait \(String(describing: decision), privacy: .public) \(home.absoluteString, privacy: .public) \(result as? String ?? "-", privacy: .public)")
                     }
@@ -268,6 +281,7 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let id = id(of: webView) else { return }
         recovery[id]?.pageShown()
+        draftSafeRefreshes.remove(id)
         lostPages.removeValue(forKey: id)
         links[id, default: LinkFollower()].settled(on: webView.url)
     }
@@ -293,7 +307,10 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         guard let id = id(of: webView) else { return }
         // Offline at launch: a later tick retries, which is how the column recovers.
         lastLoad[id] = Date()
-        if !webView.isLoading { links[id, default: LinkFollower()].settled(on: webView.url) }
+        if !webView.isLoading {
+            links[id, default: LinkFollower()].settled(on: webView.url)
+            draftSafeRefreshes.remove(id)
+        }
         status.update(id) { $0.ended(with: error, stillLoading: webView.isLoading) }
     }
 
@@ -322,10 +339,25 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate {
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url,
               let id = id(of: webView), let service = services[id] else { return decisionHandler(.allow) }
         let isClick = navigationAction.navigationType == .linkActivated
+        if ![.reload, .other].contains(navigationAction.navigationType) { draftSafeRefreshes.remove(id) }
         guard let destination = links[id, default: LinkFollower()]
             .reroute(url, from: service, isClick: isClick, page: webView.url) else { return decisionHandler(.allow) }
         decisionHandler(.cancel)
         open(destination, in: webView, id: id)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        guard navigationResponse.canShowMIMEType else { return decisionHandler(.cancel) }
+        guard navigationResponse.isForMainFrame, let id = id(of: webView), draftSafeRefreshes.contains(id) else { return decisionHandler(.allow) }
+        webView.evaluateJavaScript(AutoRefresh.probeScript) { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.draftSafeRefreshes.contains(id),
+                      !AutoRefresh.allowsManualRefresh(AutoRefresh.PageState.decode(result as? String)) else { return decisionHandler(.allow) }
+                decisionHandler(.cancel)
+                self.status.update(id) { $0.keptDraft = true }
+            }
+        }
     }
 
     private func open(_ destination: LinkPolicy.Destination, in webView: WKWebView, id: UUID) {
@@ -346,17 +378,17 @@ struct WebColumnView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
-        attach(to: container)
+        attach(pool.webView(for: column), to: container)
         return container
     }
 
+    /// SwiftUI also updates the view of a column that was just removed from the deck.
     func updateNSView(_ container: NSView, context: Context) {
-        if container.subviews.first !== pool.existing(column.id) { attach(to: container) }
+        if let web = pool.existing(column.id), container.subviews.first !== web { attach(web, to: container) }
     }
 
-    private func attach(to container: NSView) {
+    private func attach(_ web: WKWebView, to container: NSView) {
         container.subviews.forEach { $0.removeFromSuperview() }
-        let web = pool.webView(for: column)
         web.removeFromSuperview()
         container.addSubview(web)
         Self.pin(web, to: container)
