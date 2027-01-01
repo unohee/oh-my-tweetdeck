@@ -74,6 +74,7 @@ public struct DraftAssistant: Sendable {
     }
 
     /// `limit` is the tightest character budget among the selected services, if any.
+    /// Throws when the answer holds no post, such as reasoning that was never finished.
     public func rewrite(_ text: String, _ mode: DraftRewrite, limit: Int?) async throws -> String {
         var system = """
         You edit short social media posts for X, Threads and Instagram. \(mode.instruction)
@@ -106,7 +107,9 @@ public struct DraftAssistant: Sendable {
               let content = message["content"] as? String else {
             throw DraftAssistantError(message: "Unexpected response from \(provider.kind.displayName)")
         }
-        return Self.clean(content)
+        let post = RewriteAnswer.post(in: content, draft: text)
+        guard !post.isEmpty else { throw DraftAssistantError(message: "The model answered without a post. Try again, or pick another model.") }
+        return post
     }
 
     /// Model ids the endpoint offers (`GET /models`), for the Settings picker.
@@ -121,18 +124,5 @@ public struct DraftAssistant: Sendable {
         // Ollama answers `"data": null` when no model is pulled yet.
         let list = json["data"] as? [[String: Any]] ?? []
         return list.compactMap { $0["id"] as? String }.sorted()
-    }
-
-    /// Strips reasoning blocks (`<think>…</think>`) and wrapping quotes some models add.
-    static func clean(_ content: String) -> String {
-        var text = content
-        while let start = text.range(of: "<think>"), let end = text.range(of: "</think>", range: start.upperBound..<text.endIndex) {
-            text.removeSubrange(start.lowerBound..<end.upperBound)
-        }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        for (open, close) in [("\"", "\""), ("“", "”"), ("「", "」")] where text.hasPrefix(open) && text.hasSuffix(close) && text.count > 1 {
-            text = String(text.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return text
     }
 }
