@@ -171,7 +171,7 @@ final class AppModel: ObservableObject {
             defer { isRewriting = false }
             do {
                 let result = try await DraftAssistant(provider: provider).rewrite(original, mode, limit: rewriteLimit)
-                guard !result.isEmpty, draftText == original else { return }  // user kept typing: keep theirs
+                guard draftText == original else { return }  // user kept typing: keep theirs
                 textBeforeRewrite = original
                 draftText = result
             } catch {
