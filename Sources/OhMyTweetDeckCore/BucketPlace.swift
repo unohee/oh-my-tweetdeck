@@ -1,6 +1,5 @@
 import Foundation
 
-/// Where uploads go and where they can be read, with a bucket that was typed twice counted once.
 struct BucketPlace {
     let endpoint: URL
     let bucket: String
@@ -36,8 +35,6 @@ struct BucketPlace {
         self.region = (signer?.takesOneRegion == true ? signer?.region : named ?? signer?.region) ?? "auto"
     }
 
-    /// A path that ends like the bucket can be the server's own. It is taken for the bucket where the
-    /// service's API has no such path, or where the Public URL finds the bucket without it.
     /// https://supabase.com/docs/guides/storage/s3/authentication
     private static func withoutBucket(_ endpoint: URL, _ name: String, _ service: StorageService?, _ publicBase: URL) -> URL {
         guard var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return endpoint }
@@ -59,11 +56,9 @@ struct BucketPlace {
     }
 }
 
-/// What the Public URL shows: a folder of the bucket, as far as its host tells.
 private struct Reader {
     let root: String
     private let path: String
-    /// The part of `path` that names the bucket, or nil when only the server knows what the path means.
     private let bucketPath: String?
 
     init(_ publicBase: URL, _ name: String, endpoint: URL) {
@@ -85,12 +80,9 @@ private struct Reader {
     }
 }
 
-/// A service whose API host names are known: each serves every bucket of an account as `/<bucket>/<key>`.
-/// In front of such a host the bucket's name is the bucket typed twice; on any other host it may be part of the name.
 private struct StorageService {
     let host: String
     let hasBucketInFront: Bool
-    /// What requests are signed for. AWS and R2 take nothing else.
     let region: String
     let takesOneRegion: Bool
 

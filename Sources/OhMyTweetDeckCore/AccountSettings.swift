@@ -27,8 +27,7 @@ public struct GraphAccount: Equatable, Sendable {
     public var accessToken: String
 }
 
-/// Reads what was typed in Accounts the way the app uses it. Whatever is `ready` here can be sent with,
-/// so the window, the composer and the publishers all ask this.
+/// Reads what was typed in Accounts the way the app uses it. Whatever is `ready` here can be sent with.
 public struct AccountSettings {
     private let typed: (CredentialKey) -> String?
 
@@ -81,7 +80,6 @@ public struct AccountSettings {
     }
 }
 
-/// Collects what is missing or wrong while the fields of one part are read.
 private struct Form {
     let typed: (CredentialKey) -> String?
     private var missing: [CredentialKey] = [], reasons: [String] = [], isTouched = false

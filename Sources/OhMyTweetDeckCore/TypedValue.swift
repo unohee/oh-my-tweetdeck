@@ -1,12 +1,10 @@
 import Foundation
 
-/// Why a typed value cannot be used. Reads on from the name of its field: "Endpoint" + "has no server name".
 struct TypedValueError: Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
 }
 
-/// One field of Accounts, freed of what a paste adds to it.
 enum TypedValue {
     private static let wrappers: [Character: Character] = [
         "\"": "\"", "'": "'", "`": "`", "<": ">", "(": ")", "[": "]",
@@ -29,7 +27,7 @@ enum TypedValue {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { !blanks.contains($0) }))
     }
 
-    /// A value that goes into a header. URLSession drops a header whole when a line break is in it.
+    /// URLSession drops a header whole when a line break is in it.
     static func secret(_ text: String) throws -> String {
         var text = text
         while let scheme = text.range(of: #"^(authorization\s*:\s*)?bearer\s+"#, options: [.regularExpression, .caseInsensitive]) {
@@ -66,8 +64,6 @@ enum TypedValue {
         }
     }
 
-    // MARK: Addresses
-
     static func storageAddress(_ text: String) throws -> URL {
         let url = try address(text) { _ in "https" }
         guard url.scheme == "https" else { throw TypedValueError("must start with https://") }
@@ -93,7 +89,6 @@ enum TypedValue {
         return url
     }
 
-    /// An http or https address with a host and without a slash at its end.
     private static func address(_ text: String, schemeFor: (String) -> String) throws -> URL {
         let (scheme, rest) = split(text)
         guard !rest.isEmpty else { throw TypedValueError("has no server name") }
@@ -106,7 +101,6 @@ enum TypedValue {
         return clean
     }
 
-    /// "host:8080" has no scheme, though `URL` reads "host" as one. "https:/host" and "https:host" have.
     private static func split(_ text: String) -> (scheme: String?, rest: String) {
         let pattern = #"^(?:([A-Za-z][A-Za-z0-9+.\-]*)://|(https?):)?/*"#
         let match = text.range(of: pattern, options: [.regularExpression, .caseInsensitive])!

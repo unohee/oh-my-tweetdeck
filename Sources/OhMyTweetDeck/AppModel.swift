@@ -165,7 +165,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Why a service that is not configured cannot be posted to.
     func setupProblem(for service: Service) -> String {
         let problem = service == .threads ? credentials.accounts.threads.problem : credentials.accounts.instagram.problem
         return problem.map { "\($0), see Accounts" } ?? "add API credentials in Accounts"

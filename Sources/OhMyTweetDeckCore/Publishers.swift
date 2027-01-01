@@ -172,7 +172,6 @@ public struct InstagramPublisher: Publisher {
 }
 
 private extension PostDraft {
-    /// `reason` and the address that the service was told to fetch, for the person to open.
     func withPictureToCheck(_ reason: String) -> String {
         guard let imageURL else { return reason }
         return "\(reason). Check that anyone can open \(imageURL.absoluteString)" + (attachment == nil ? "" : " (Public URL in Accounts)")
