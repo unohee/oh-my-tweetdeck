@@ -10,7 +10,12 @@ final class AppModel: ObservableObject {
     @Published var columns: [Column] {
         didSet { persist() }
     }
-    @Published var draftText = "" { didSet { draftChanged() } }
+    @Published var draftText = "" {
+        didSet {
+            dropSettledRewriteError()
+            draftChanged()
+        }
+    }
     @Published var draftImageURL = "" { didSet { draftChanged() } }
     /// Local image file chosen in the compose panel.
     @Published var draftAttachment: URL? {
@@ -170,6 +175,7 @@ final class AppModel: ObservableObject {
         guard canPost else { return }
         var draft = self.draft
         draft.targets = session.begin()
+        rewriteError = nil
         saveDraft()
         let apiTargets = draft.targets.subtracting([.x])
         let publishers = credentials.configuredAPIPublishers()
@@ -231,6 +237,7 @@ final class AppModel: ObservableObject {
                 guard draftText == original else { return }  // user kept typing: keep theirs
                 textBeforeRewrite = original
                 draftText = result
+                rewriteError = RewriteTokens.changes(from: original, to: result)
             } catch {
                 rewriteError = "\(error)"
             }
@@ -241,6 +248,14 @@ final class AppModel: ObservableObject {
         guard let previous = textBeforeRewrite else { return }
         draftText = previous
         textBeforeRewrite = nil
+    }
+
+    /// The composer shows this error before anything else, so it may not stay once the person went on
+    /// or put back what the rewrite changed.
+    private func dropSettledRewriteError() {
+        guard rewriteError != nil else { return }
+        if let textBeforeRewrite, !draftText.isEmpty, RewriteTokens.changes(from: textBeforeRewrite, to: draftText) != nil { return }
+        rewriteError = nil
     }
 
     /// Tightest budget among the selected services, in plain characters. X weighs CJK as two,

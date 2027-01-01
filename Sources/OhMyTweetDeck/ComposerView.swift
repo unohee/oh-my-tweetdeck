@@ -104,7 +104,7 @@ private struct StatusLine: View {
             Label("Rewriting with AI…", systemImage: "sparkles").foregroundStyle(.secondary)
         } else if let error = model.rewriteError {
             Label("AI: \(error)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                .lineLimit(1).textSelection(.enabled)
+                .lineLimit(1).textSelection(.enabled).help(error)
         } else if let sending = services(where: { $0 == .sending }).first {
             Label("\(sending.displayName): sending…", systemImage: "arrow.up.circle").foregroundStyle(.secondary)
         } else if !problems.isEmpty {

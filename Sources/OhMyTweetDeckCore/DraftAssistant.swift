@@ -74,7 +74,8 @@ public struct DraftAssistant: Sendable {
     }
 
     /// `limit` is the tightest character budget among the selected services, if any.
-    /// Throws when the answer holds no post, such as reasoning that was never finished.
+    /// Throws when the answer holds no post, such as reasoning that was never finished, or only a part
+    /// of one by the server's own word. `RewriteTokens` tells what else changed.
     public func rewrite(_ text: String, _ mode: DraftRewrite, limit: Int?) async throws -> String {
         var system = """
         You edit short social media posts for X, Threads and Instagram. \(mode.instruction)
@@ -102,14 +103,34 @@ public struct DraftAssistant: Sendable {
             let error = (json["error"] as? [String: Any])?["message"] as? String ?? json["error"] as? String
             throw DraftAssistantError(message: "HTTP \(response.statusCode): \(error ?? String(decoding: data.prefix(200), as: UTF8.self))")
         }
-        guard let choices = json["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
+        let choice = (json["choices"] as? [[String: Any]])?.first
+        if let why = Self.interruption(choice: choice, body: json) {
+            throw DraftAssistantError(message: "\(why). Your text was not changed.")
+        }
+        guard let message = choice?["message"] as? [String: Any],
               let content = message["content"] as? String else {
             throw DraftAssistantError(message: "Unexpected response from \(provider.kind.displayName)")
         }
         let post = RewriteAnswer.post(in: content, draft: text)
         guard !post.isEmpty else { throw DraftAssistantError(message: "The model answered without a post. Try again, or pick another model.") }
         return post
+    }
+
+    /// Why the server did not finish the answer, or nil. Reasons besides these, such as `eos_token` or
+    /// none at all, are how some servers end a whole answer. An `error` can come with HTTP 200:
+    /// https://openrouter.ai/docs/api/reference/errors-and-debugging. `model_length` is Mistral's:
+    /// https://docs.mistral.ai/api/endpoint/chat
+    private static func interruption(choice: [String: Any]?, body: [String: Any]) -> String? {
+        for error in [choice?["error"], body["error"]] {
+            if let message = (error as? [String: Any])?["message"] as? String ?? error as? String { return "The provider failed: \(message)" }
+            if error is [String: Any] { return "The provider failed" }
+        }
+        switch choice?["finish_reason"] as? String {
+        case "length", "model_length", "max_tokens": return "The model hit its token limit before the post was finished"
+        case "content_filter": return "The provider's content filter cut the answer off"
+        case "error": return "The provider failed before the post was finished"
+        default: return nil
+        }
     }
 
     /// Model ids the endpoint offers (`GET /models`), for the Settings picker.
