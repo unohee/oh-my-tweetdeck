@@ -43,6 +43,15 @@ import Testing
         #expect(RewriteTokens.changes(from: draft, to: rewrite) == said)
     }
 
+    @Test func onlyWhatIsStillWrongInTheCurrentTextIsNamed() {
+        func said(_ current: String) -> String? {
+            RewriteTokens.changes(from: "https://e.com/a @jane #swift", to: "https://e.com/b #ad #swift", in: current)
+        }
+        #expect(said("https://e.com/b #ad") == "link changed: https://e.com/a → https://e.com/b · mention lost: @jane · hashtag added: #ad")
+        #expect(said("https://e.com/a https://e.com/b @jane") == "link added: https://e.com/b")
+        #expect(said("@jane https://e.com/a #mine @bob https://e.com/c") == nil)
+    }
+
     // MARK: Answers the model did not finish
 
     func rewrite(_ body: String) async throws -> String {

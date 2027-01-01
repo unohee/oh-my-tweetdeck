@@ -24,8 +24,8 @@ final class Net: URLProtocol {
                      credentials: InMemoryCredentialStore([.aiProvider: "custom", .aiBaseURL: "https://model.invalid/v1", .aiModel: "m", .threadsUserID: "1", .threadsAccessToken: "t"]))
     for s in m.targets where s != .threads { m.toggleTarget(s) }
     let draft = "look https://e.com/abc #swift", lost = "see #swift", said = "link lost: https://e.com/abc"
-    func rewrite(_ answer: String, status: Int = 200) async {
-        m.draftText = ""; m.textBeforeRewrite = nil; m.draftText = draft
+    func rewrite(_ answer: String, status: Int = 200, of text: String? = nil, again: Bool = false) async {
+        if !again { m.draftText = ""; m.textBeforeRewrite = nil; m.draftText = text ?? draft }
         Net.answer = answer; Net.status = status
         m.rewrite(.polish)
         while m.isRewriting { try? await Task.sleep(for: .milliseconds(2)) }
@@ -44,6 +44,14 @@ final class Net: URLProtocol {
     m.post(); check("gone when Post is pressed", m.rewriteError == nil)
     while m.isPosting { try? await Task.sleep(for: .milliseconds(5)) }
     check("the post's own failure is what shows", m.rewriteError == nil && { if case .failed = m.outcomes[.threads] { return true } else { return false } }())
+    await rewrite(lost); await rewrite("x", status: 500, again: true)
+    check("a second rewrite that failed is said", m.rewriteError?.contains("500") == true && m.draftText == lost)
+    m.draftText += "!"; check("and not said while the person writes on", m.rewriteError == nil)
+    await rewrite("a b", of: "a https://e.com/1 b https://e.com/2"); check("both lost links named", m.rewriteError == "links lost: https://e.com/1, https://e.com/2")
+    m.draftText += " https://e.com/1"; check("only the one still lost is named", m.rewriteError == "link lost: https://e.com/2")
+    m.draftText += " #mine https://e.com/3"; check("what the person adds is not put on the rewrite", m.rewriteError == "link lost: https://e.com/2")
+    await rewrite("see https://e.com/abd #swift"); check("changed", m.rewriteError == "link changed: https://e.com/abc → https://e.com/abd")
+    m.draftText = "see https://e.com/abc #swift"; check("gone once corrected", m.rewriteError == nil)
     await rewrite("see https://e.com/abc #swift"); check("nothing said when all was kept", m.rewriteError == nil && m.draftText == "see https://e.com/abc #swift")
     print("rewrite_notice_probe: \(ok)/\(n)")
     exit(ok == n ? 0 : 1)

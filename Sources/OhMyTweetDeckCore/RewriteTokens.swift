@@ -4,14 +4,28 @@ import Foundation
 public enum RewriteTokens {
     /// Names every link, mention and hashtag that the rewrite changed, lost or added, or is nil when
     /// all of them are as written. How often and in which order they stand does not matter.
-    public static func changes(from draft: String, to rewrite: String) -> String? {
-        let draft = UnicodeNormalization.composed(draft), rewrite = UnicodeNormalization.composed(rewrite)
-        let old = PostTokens.all(in: draft), new = PostTokens.all(in: rewrite)
-        let changes = zip(PostTokens.Kind.allCases, zip(old, new)).flatMap { kind, tokens in
-            describe(kind, lost: tokens.0.filter { !tokens.1.contains($0) && !stands($0, kind, in: rewrite) },
-                     added: tokens.1.filter { !tokens.0.contains($0) && !stands($0, kind, in: draft) })
+    /// With `current`, the text as the person went on with it, only what is not put right there counts.
+    public static func changes(from draft: String, to rewrite: String, in current: String? = nil) -> String? {
+        let old = Post(draft), new = Post(rewrite), current = current.map(Post.init) ?? new
+        let changes = zip(PostTokens.Kind.allCases, zip(old.tokens, new.tokens)).flatMap { kind, tokens in
+            describe(kind, lost: tokens.0.filter { !new.holds($0, kind) && !current.holds($0, kind) },
+                     added: tokens.1.filter { !old.holds($0, kind) && current.holds($0, kind) })
         }
         return changes.isEmpty ? nil : changes.joined(separator: " · ")
+    }
+
+    private struct Post {
+        let text: String
+        let tokens: [[String]]
+
+        init(_ text: String) {
+            self.text = UnicodeNormalization.composed(text)
+            tokens = PostTokens.all(in: self.text)
+        }
+
+        func holds(_ token: String, _ kind: PostTokens.Kind) -> Bool {
+            zip(PostTokens.Kind.allCases, tokens).contains { $0 == kind && $1.contains(token) } || stands(token, kind, in: text)
+        }
     }
 
     private static func describe(_ kind: PostTokens.Kind, lost: [String], added: [String]) -> [String] {

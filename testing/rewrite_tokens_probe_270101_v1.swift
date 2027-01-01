@@ -74,6 +74,15 @@ for (name, unit) in [("commas", ","), ("closers", ")"), ("openers", "("), ("hang
     if ms > 250 { tally["fast enough"]!.bad += 1 }
 }
 order.append("fast enough")
+/// Scraps in any order: the comparison must not trap, and a text never differs from itself.
+struct G: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
+var g = G(s: 31)
+let scraps = ["https://", "http:/", "www.", ".", "/", "//", "?", "#", "＃", "@", "＠", "(", ")", "[", "]", "e.com", "com", "한국", ".kr", "에서", "é", "e\u{301}", "🎉", "\u{200D}", "\u{FE0F}", " ", "\n", "_", "-", "%", "a", "A", "7", ":", ":80", "&", "=", "`", "'", "、", "\u{0}"]
+for _ in 0..<20_000 {
+    let text = (0..<Int.random(in: 1...9, using: &g)).map { _ in scraps.randomElement(using: &g)! }.joined()
+    check("scraps", text, text, changed: false)
+    _ = RewriteTokens.changes(from: text, to: String(text.reversed()))
+}
 misses.forEach { print($0) }
 for name in order { print("  \(name): \(tally[name]!.n - tally[name]!.bad)/\(tally[name]!.n)") }
 let n = tally.values.reduce(0) { $0 + $1.n }, bad = tally.values.reduce(0) { $0 + $1.bad }

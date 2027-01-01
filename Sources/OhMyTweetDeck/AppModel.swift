@@ -12,7 +12,7 @@ final class AppModel: ObservableObject {
     }
     @Published var draftText = "" {
         didSet {
-            dropSettledRewriteError()
+            updateRewriteError()
             draftChanged()
         }
     }
@@ -50,6 +50,7 @@ final class AppModel: ObservableObject {
     let credentials: CredentialStore
     private let drafts: DraftStore
     private var draftSave: Task<Void, Never>?
+    private var changedRewrite: (draft: String, rewrite: String)?
 
     typealias OutcomeState = CrossPostSession.State
 
@@ -237,8 +238,10 @@ final class AppModel: ObservableObject {
                 guard draftText == original else { return }  // user kept typing: keep theirs
                 textBeforeRewrite = original
                 draftText = result
+                changedRewrite = (original, result)
                 rewriteError = RewriteTokens.changes(from: original, to: result)
             } catch {
+                changedRewrite = nil
                 rewriteError = "\(error)"
             }
         }
@@ -250,12 +253,11 @@ final class AppModel: ObservableObject {
         textBeforeRewrite = nil
     }
 
-    /// The composer shows this error before anything else, so it may not stay once the person went on
-    /// or put back what the rewrite changed.
-    private func dropSettledRewriteError() {
+    /// The composer shows `rewriteError` before anything else, so it goes once the person went on after
+    /// a failure or put right what the rewrite changed.
+    private func updateRewriteError() {
         guard rewriteError != nil else { return }
-        if let textBeforeRewrite, !draftText.isEmpty, RewriteTokens.changes(from: textBeforeRewrite, to: draftText) != nil { return }
-        rewriteError = nil
+        rewriteError = changedRewrite.flatMap { draftText.isEmpty ? nil : RewriteTokens.changes(from: $0.draft, to: $0.rewrite, in: draftText) }
     }
 
     /// Tightest budget among the selected services, in plain characters. X weighs CJK as two,
